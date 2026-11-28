@@ -88,6 +88,25 @@ const coinbaseAuthError = (e: unknown): Error => {
 }
 
 /**
+ * Coinbase occasionally answers `GET /accounts` with a 2xx body that carries
+ * no account list (an empty object, or an error payload sent with a 200).
+ * Iterating it threw a bare `balances.data is not iterable` TypeError, which
+ * no retry rule recognised and which reached the user verbatim. Name the
+ * condition instead, listing only the reply's top-level KEY NAMES — never its
+ * values, which may carry request or credential material.
+ */
+const COINBASE_NO_ACCOUNTS = 'Coinbase balance response has no accounts'
+const coinbaseNoAccountsError = (reply: unknown): Error => {
+  const shape =
+    reply === null || reply === undefined
+      ? `${reply}`
+      : typeof reply === 'object'
+        ? `keys: ${Object.keys(reply).join(',').slice(0, 200) || 'none'}`
+        : typeof reply
+  return new Error(`${COINBASE_NO_ACCOUNTS} (reply ${shape})`)
+}
+
+/**
  * Rows per page when listing orders.
  *
  * This has to be sent explicitly: `coinbase-advanced-node`'s `getOrders`
@@ -340,6 +359,9 @@ class CoinbaseExchange extends AbstractExchange implements Exchange {
     )
       .then((account) => {
         timeProfile = this.endProfilerTime(timeProfile, 'exchange')
+        if (!Array.isArray(account?.data)) {
+          throw coinbaseNoAccountsError(account)
+        }
         if (account.data.length) {
           return this.returnGood<boolean>(timeProfile)(true)
         }
@@ -636,6 +658,9 @@ class CoinbaseExchange extends AbstractExchange implements Exchange {
     )
       .then(async (balances) => {
         timeProfile = this.endProfilerTime(timeProfile, 'exchange')
+        if (!Array.isArray(balances?.data)) {
+          throw coinbaseNoAccountsError(balances)
+        }
         const fullBalances: FreeAsset = []
         for (const b of balances.data) {
           fullBalances.push({
@@ -1192,6 +1217,10 @@ class CoinbaseExchange extends AbstractExchange implements Exchange {
       // start+end branch) and throws a TypeError instead of an API error, so
       // without this entry the failure is unclassified and never retried.
       const malformedCandles = 'candles is not iterable'
+      // Same failure shape on `GET /accounts` (see `coinbaseNoAccountsError`).
+      // Retried briefly, then reported: a reply that stays empty is not
+      // worth the full ladder on a balance read (cf. the Unauthorized cap).
+      const noAccounts = COINBASE_NO_ACCOUNTS
       const reasons = [
         internalSystemError,
         serverTimeout,
@@ -1217,6 +1246,7 @@ class CoinbaseExchange extends AbstractExchange implements Exchange {
         goSg,
         unknown,
         malformedCandles,
+        noAccounts,
       ]
       const isError = (text: string, reason: string) =>
         !!reason && text.toLowerCase().indexOf(reason.toLowerCase()) !== -1
@@ -1274,6 +1304,16 @@ class CoinbaseExchange extends AbstractExchange implements Exchange {
             const time = 2000 + (timeProfile.attempts - 1) * 1000
             Logger.log(
               `Coinbase malformed candles response wait ${time}s ${timeProfile.attempts}`,
+            )
+            await sleep(time)
+          }
+          if (isError(message, noAccounts)) {
+            if (timeProfile.attempts >= 3) {
+              return retrunBad()
+            }
+            const time = 2000 + (timeProfile.attempts - 1) * 1000
+            Logger.log(
+              `Coinbase empty accounts response wait ${time}s ${timeProfile.attempts}`,
             )
             await sleep(time)
           }

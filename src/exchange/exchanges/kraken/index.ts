@@ -182,6 +182,7 @@ class KrakenSymbolMapper {
   // pairs. These require the `asset_class: 'tokenized_asset'` param on every
   // per-pair Kraken call. Replace-set on each getAllExchangeInfo (spot only).
   private tokenizedSymbols: Set<string> = new Set()
+  private unmappedWarned: Set<string> = new Set()
   private isInitialized = false
   private marketType: 'spot' | 'usdm'
 
@@ -231,7 +232,7 @@ class KrakenSymbolMapper {
    * Update symbol maps from exchange info
    * @param infos Array of exchange info with pair (our format) and code (Kraken format)
    */
-  updateMaps(infos: Array<{ pair: string; code: string }>) {
+  updateMaps(infos: Array<{ pair: string; code: string; aliases?: string[] }>) {
     this.ourSymbolToKraken.clear()
     this.krakenToOurSymbol.clear()
 
@@ -241,6 +242,18 @@ class KrakenSymbolMapper {
         this.krakenToOurSymbol.set(info.code, info.pair)
       }
     }
+    // Kraken spot order rows name the pair by its altname (`ZECEUR`,
+    // `XBTUSD`), not by the AssetPairs key (`XZECZEUR`, `XXBTZUSD`). Index the
+    // other spellings too; a real key always wins over an alias.
+    for (const info of infos) {
+      if (!info.pair || !info.code) continue
+      for (const alias of info.aliases || []) {
+        if (alias && !this.krakenToOurSymbol.has(alias)) {
+          this.krakenToOurSymbol.set(alias, info.pair)
+        }
+      }
+    }
+    this.unmappedWarned.clear()
 
     this.isInitialized = true
   }
@@ -314,7 +327,16 @@ class KrakenSymbolMapper {
       return 'BTC-USD'
     }
 
-    return krakenSymbol.replace(/^Z+/, '').replace('XXBT', 'BTC')
+    // No guessing: stripping X/Z prefixes by string rule produced symbols
+    // that exist nowhere (`ZECEUR` -> `ECEUR`). Return Kraken's spelling
+    // unchanged and say so once per symbol.
+    if (!this.unmappedWarned.has(krakenSymbol)) {
+      this.unmappedWarned.add(krakenSymbol)
+      Logger.warn(
+        `Kraken ${this.marketType}: symbol ${krakenSymbol} not found in map, returning it unchanged`,
+      )
+    }
+    return krakenSymbol
   }
 
   getIsInitialized(): boolean {
@@ -4893,8 +4915,21 @@ class KrakenExchange extends AbstractExchange implements Exchange {
         )
 
         // Update symbol maps (code is always defined for Kraken pairs)
+        // Aliases: the altname and the slash-less wsname, which is how Kraken
+        // spells the pair on order rows (`descr.pair`).
+        const pairRows: Record<string, { altname?: string; wsname?: string }> =
+          { ...result.result, ...tokenizedPairs }
         this.symbolMapper.updateMaps(
-          infos.map((info) => ({ pair: info.pair, code: info.code! })),
+          infos.map((info) => {
+            const raw = pairRows[info.code!] || {}
+            return {
+              pair: info.pair,
+              code: info.code!,
+              aliases: [raw.altname, raw.wsname?.replace('/', '')].filter(
+                (a): a is string => !!a,
+              ),
+            }
+          }),
         )
 
         return this.returnGood<(ExchangeInfo & { pair: string })[]>(

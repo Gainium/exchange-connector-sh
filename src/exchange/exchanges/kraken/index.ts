@@ -4361,14 +4361,17 @@ class KrakenExchange extends AbstractExchange implements Exchange {
 
         const orders = result.result.open || {}
         // No symbol => return ALL open orders (connector-family contract).
-        const krakenSymbol = symbol
-          ? await this.toKrakenSymbol(symbol)
-          : undefined
-        const filteredOrders = krakenSymbol
-          ? Object.entries(orders).filter(
-              ([_, order]) => order.descr?.pair === krakenSymbol,
-            )
-          : Object.entries(orders)
+        // Rows name the pair by its altname (`ZECEUR`), not the AssetPairs
+        // key `toKrakenSymbol` returns (`XZECZEUR`), so compare in our format.
+        const filteredOrders: Array<[string, (typeof orders)[string]]> = []
+        for (const entry of Object.entries(orders)) {
+          if (
+            !symbol ||
+            (await this.normalizeSymbol(entry[1].descr?.pair || '')) === symbol
+          ) {
+            filteredOrders.push(entry)
+          }
+        }
 
         if (!returnOrders) {
           return this.returnGood<number>(timeProfile)(filteredOrders.length)

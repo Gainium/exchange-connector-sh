@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.30.8] - 2026-11-29
+
+### Fixed
+
+- Kraken spot open-orders count and list for one pair matched rows by the AssetPairs key instead of the altname the venue writes on each row, so pairs like BTC, ETH, XRP and ZEC always read zero open orders
+
 ## [1.30.7] - 2026-11-29
 
 ### Fixed

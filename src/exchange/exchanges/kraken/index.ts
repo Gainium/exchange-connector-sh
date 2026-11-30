@@ -183,6 +183,9 @@ class KrakenSymbolMapper {
   // per-pair Kraken call. Replace-set on each getAllExchangeInfo (spot only).
   private tokenizedSymbols: Set<string> = new Set()
   private unmappedWarned: Set<string> = new Set()
+  // Asset names already warned about by getActualAssetName — once per asset
+  // per process, so a hot path (fees, balances) cannot flood the log.
+  private unmappedAssetWarned: Set<string> = new Set()
   private isInitialized = false
   private marketType: 'spot' | 'usdm'
 
@@ -222,9 +225,12 @@ class KrakenSymbolMapper {
     }
 
     // Fallback to basic conversion if not in map
-    Logger.warn(
-      `Kraken ${this.marketType}: Asset ${krakenAsset} not found in map, using fallback`,
-    )
+    if (!this.unmappedAssetWarned.has(krakenAsset)) {
+      this.unmappedAssetWarned.add(krakenAsset)
+      Logger.warn(
+        `Kraken ${this.marketType}: Asset ${krakenAsset} not found in map, using fallback`,
+      )
+    }
     return krakenAsset
   }
 
@@ -4801,8 +4807,33 @@ class KrakenExchange extends AbstractExchange implements Exchange {
       // First, get asset info to map Kraken asset names to actual names
       const assetInfoResult = await this.spotClient.getAssetInfo()
 
+      // Tokenized-equity ("xStocks") assets (`AAPLx`, `AAPLSPV`) are not in
+      // the default Assets list either; without them every tokenized pair
+      // base fell through to the fallback. Their key equals their altname, so
+      // mapping them changes no resolved name. Crypto entries are spread last
+      // so they always win a key clash.
+      let tokenizedAssets: typeof assetInfoResult.result = {}
+      if (
+        process.env.KRAKEN_XSTOCKS_ENABLED !== 'false' &&
+        process.env.KRAKEN_ENV !== 'demo'
+      ) {
+        try {
+          const tok = await this.spotClient.getAssetInfo({
+            aclass: 'tokenized_asset',
+          })
+          if (tok.result && !tok.error?.length) tokenizedAssets = tok.result
+        } catch (error) {
+          Logger.warn(
+            `Failed to get Kraken tokenized asset info: ${error.message}`,
+          )
+        }
+      }
+
       if (assetInfoResult.result) {
-        this.symbolMapper.updateAssets(assetInfoResult.result)
+        this.symbolMapper.updateAssets({
+          ...tokenizedAssets,
+          ...assetInfoResult.result,
+        })
       }
     } catch (error) {
       Logger.warn(`Failed to get Kraken asset info: ${error.message}`)

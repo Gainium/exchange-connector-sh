@@ -90,7 +90,9 @@ describe('spec 062 — kraken spot tokenized asset names are mapped', () => {
   it('§1.2 resolved names are unchanged (key == altname)', async () => {
     const info = await ex.getAllExchangeInfo()
     const pairs = info.data.map((i: any) => i.pair).sort()
-    const want = ['AAPLSPV-USD', 'AAPLx-USD', 'BTC-USD']
+    // The `…SPV` twin is dropped from the pair list since spec 063; its asset
+    // name is still mapped (checked below).
+    const want = ['AAPLx-USD', 'BTC-USD']
     if (JSON.stringify(pairs) !== JSON.stringify(want))
       throw new Error(`pairs ${pairs}`)
     const fees = await ex.getAllUserFees()

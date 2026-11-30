@@ -95,6 +95,36 @@ function krakenFuturesAssetClass(
 }
 
 /**
+ * Collapse Kraken's tokenized AssetPairs to one entry per xStock market.
+ *
+ * Since late Nov 2026 Kraken lists every xStock twice, under the `…x` pair
+ * (`AAPLxUSD`, base `AAPLx`) and under an `…SPV` twin (`AAPLSPVUSD`, base
+ * `AAPLSPV`), each with its own altname. The SPV book is quoted in different
+ * units (the `x` asset carries a `token_multiplier`), so it is a different
+ * instrument: never merge it into, or rename it as, the `x` pair. Drop an SPV
+ * entry only when its `x` twin with the same quote is in the same response;
+ * keep a lone SPV entry. Result is keyed by altname, as before.
+ */
+export function collapseKrakenTokenizedPairs<
+  T extends { altname?: string; base?: string; quote?: string },
+>(pairs: Record<string, T>): Record<string, T> {
+  const entries = Object.values(pairs)
+  const xBases = new Set(entries.map((p) => `${p.base}|${p.quote}`))
+  const out: Record<string, T> = {}
+  for (const info of entries) {
+    const base = info.base || ''
+    if (
+      base.endsWith('SPV') &&
+      xBases.has(`${base.slice(0, -3)}x|${info.quote}`)
+    ) {
+      continue
+    }
+    if (info.altname) out[info.altname] = info
+  }
+  return out
+}
+
+/**
  * Kraken tokenized-equity ("xStocks") underlyings that are ETFs / index
  * trackers rather than single-name stocks. Keyed by the base with its trailing
  * `x` stripped (e.g. Kraken base `SPYx` -> `SPY`). Everything tokenized that is
@@ -4646,7 +4676,8 @@ class KrakenExchange extends AbstractExchange implements Exchange {
         // pairs had no live/last price → the UI showed "Price unavailable"
         // (and P&L/TP couldn't compute). Fetch the tokenized tickers too
         // (Kraken returns the last price even out of hours). Filter to
-        // known tokenized symbols so the duplicate `…SPV…` keys drop out.
+        // known tokenized symbols: the `…SPV` twins are not registered as
+        // tokenized (collapseKrakenTokenizedPairs), so their prices drop out.
         // Additive + flag-gated; never touches crypto prices.
         if (
           process.env.KRAKEN_XSTOCKS_ENABLED !== 'false' &&
@@ -4869,15 +4900,14 @@ class KrakenExchange extends AbstractExchange implements Exchange {
               aclass: 'tokenized_asset',
             } as Parameters<typeof this.spotClient.getAssetPairs>[0])
             if (tokenizedResult.result && !tokenizedResult.error?.length) {
-              // Kraken returns EACH tokenized market under two identical keys —
-              // an internal `…SPVUSD` settlement key and the altname key
-              // (`AAPLxUSD`). Collapse by altname so every xStock surfaces once
-              // with a clean `code`; otherwise pairDb gets 320 rows for 160
-              // markets (dupes in the picker + ambiguous symbol map).
-              for (const info of Object.values(tokenizedResult.result)) {
-                const altname = (info as { altname?: string }).altname
-                if (altname) tokenizedPairs[altname] = info
-              }
+              // Kraken lists EACH xStock twice: the `…x` pair and an `…SPV`
+              // twin with its own altname (a different instrument, see
+              // collapseKrakenTokenizedPairs). Keep one entry per market, keyed
+              // by altname, so pairDb gets no `…SPV-USD` duplicates.
+              Object.assign(
+                tokenizedPairs,
+                collapseKrakenTokenizedPairs(tokenizedResult.result),
+              )
             }
           } catch (error) {
             Logger.warn(
@@ -5299,7 +5329,7 @@ class KrakenExchange extends AbstractExchange implements Exchange {
 
         // xStocks aren't in the default AssetPairs, so their fees were missing
         // from the map → "User fee not found" for any Kraken stock pair. Fetch
-        // the tokenized universe too (deduped by altname, same as
+        // the tokenized universe too (one entry per market, same as
         // getAllExchangeInfo). Additive + flag-gated; never affects crypto.
         const tokenizedPairs: typeof result.result = {}
         if (
@@ -5311,10 +5341,10 @@ class KrakenExchange extends AbstractExchange implements Exchange {
               aclass: 'tokenized_asset',
             } as Parameters<typeof this.spotClient.getAssetPairs>[0])
             if (tok.result && !tok.error?.length) {
-              for (const info of Object.values(tok.result)) {
-                const altname = (info as { altname?: string }).altname
-                if (altname) tokenizedPairs[altname] = info
-              }
+              Object.assign(
+                tokenizedPairs,
+                collapseKrakenTokenizedPairs(tok.result),
+              )
             }
           } catch (error) {
             Logger.warn(`Failed to get Kraken tokenized fees: ${error.message}`)

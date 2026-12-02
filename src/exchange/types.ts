@@ -37,7 +37,7 @@ export type ExchangeInfo = {
   priceMultiplier?: {
     up: number
     down: number
-    decimals: number
+    decimals?: number
   }
   type?: string
   crossAvailable?: boolean

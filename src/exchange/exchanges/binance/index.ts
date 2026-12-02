@@ -24,6 +24,7 @@ import {
 import { USDMClient, CoinMClient, MainClient } from '../../../binance-custom'
 import limitHelper from './limit'
 import { pooledMarginFromBinance } from './pooledMargin'
+import { binanceSpotPriceMultiplier } from './priceBand'
 import { futuresAssetBalance } from './futuresBalance'
 import {
   binanceTradesToAccountFills,
@@ -1654,6 +1655,7 @@ class BinanceExchange extends AbstractExchange implements Exchange {
           priceAssetPrecision: this.getPricePrecision(
             `${priceFilter?.tickSize || '0.1'}`,
           ),
+          priceMultiplier: binanceSpotPriceMultiplier(find?.filters),
         })
       })
       .catch(
@@ -1854,6 +1856,7 @@ class BinanceExchange extends AbstractExchange implements Exchange {
                 priceAssetPrecision: this.getPricePrecision(
                   `${priceFilter?.tickSize || '0.1'}`,
                 ),
+                priceMultiplier: binanceSpotPriceMultiplier(pair.filters),
               }
             }),
         )

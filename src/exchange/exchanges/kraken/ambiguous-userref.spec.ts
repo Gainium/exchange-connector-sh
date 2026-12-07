@@ -122,7 +122,7 @@ describe('kraken spot getOrder by client order id (userref)', () => {
 
   describe('a userref matched by SEVERAL open orders', () => {
     // The production shape: one Kraken spot account running a DCA bot, so a
-    // base order and two safety orders are resting at once. All three are
+    // base order and two DCA orders are resting at once. All three are
     // `D-*`, all three are userref 13, and only one of them was asked about.
     const { ex, calls } = makeExchange({
       'OZZZZZ-99999-ZZZZZZ': open(USERREF, '2500.00'),

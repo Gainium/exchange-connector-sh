@@ -2110,7 +2110,7 @@ class OKXExchange extends AbstractExchange implements Exchange {
    * The aggregate price list is built by an ANONYMOUS client (no account, so no
    * `okxSource`), which makes `isEuPerp` false and `instTypeParam()` resolve to
    * SWAP — so X-Perps were simply absent from `/prices` and anything matching a
-   * live price by pair found nothing for them (bot-form TP/SO preview lines,
+   * live price by pair found nothing for them (bot-form TP/DCA order preview lines,
    * quote-currency conversion). The candle path solves the same problem via
    * symbol-shape detection, but a bulk ticker list has no symbol to key off, so
    * the FUTURES rail has to be fetched separately and merged.

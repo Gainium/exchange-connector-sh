@@ -2391,7 +2391,7 @@ class KrakenExchange extends AbstractExchange implements Exchange {
    * `retryErrors` for every read, where a retry is harmless). Neither is it
    * safe to report the order as failed: main-app retires it as CANCELED and
    * nothing re-places it until the bot worker restarts, so a DCA deal sits
-   * without its next safety order for hours.
+   * without its next DCA order for hours.
    */
   private static readonly AMBIGUOUS_SUBMIT_ERRORS = [
     'EGeneral:Expired request',
@@ -3790,7 +3790,7 @@ class KrakenExchange extends AbstractExchange implements Exchange {
       // not found in open orders" — a definitive-looking negative manufactured
       // from a lookup that may merely have failed, about the one list a FILLED
       // order is guaranteed to be absent from. A caller that trusted the
-      // wording retired three filled safety orders as phantoms on a restart,
+      // wording retired three filled DCA orders as phantoms on a restart,
       // and nothing was logged here because the failure had been swallowed.
       // Report what QueryOrders actually said instead: a venue denial is
       // worded so main-app's `isDefinitiveOrderNotFound` matches it; a failed

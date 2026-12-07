@@ -11,7 +11,7 @@ process.env.NODE_ENV = 'testing'
  * in open orders": a definitive-looking negative manufactured from a lookup
  * that had merely failed, about the one list a FILLED order is guaranteed to
  * be absent from. main-app trusted the wording and skipped three filled
- * safety orders on a restart; nothing was logged here because the original
+ * DCA orders on a restart; nothing was logged here because the original
  * failure had been swallowed.
  *
  * Run: `npm test` (mocha).

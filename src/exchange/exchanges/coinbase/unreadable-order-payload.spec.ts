@@ -29,7 +29,7 @@ function check(label: string, getActual: () => unknown, want: unknown) {
 }
 
 const ORDER_ID = '00000000-1111-2222-3333-444444444444'
-const CLIENT_ID = 'D-RO-UnitTestSafetyOrder'
+const CLIENT_ID = 'D-RO-UnitTestDcaOrder'
 
 /**
  * The venue answer the production window must have produced: the order is

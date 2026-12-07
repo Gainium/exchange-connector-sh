@@ -212,12 +212,12 @@ describe('kraken spot native cl_ord_id', () => {
 
   describe('getOrder resolves the order asked about (§4.4)', () => {
     // The production shape: one Kraken spot account running a DCA bot, with a
-    // base order and two safety orders resting at once. Pre-fix all three were
+    // base order and two DCA orders resting at once. Pre-fix all three were
     // userref 13 and none of them could be told apart.
     const { ex } = makeExchange({
       'OZZZZZ-99999-ZZZZZZ': row(enc(DCA_B), null, '2500.00'),
       'ONK6O3-BF63X-24VAON': row(enc(DCA_A), null, '2403.51'),
-      'OYYYYY-88888-YYYYYY': row(enc('D-SO-third'), null, '2300.00'),
+      'OYYYYY-88888-YYYYYY': row(enc('D-DCA-third'), null, '2300.00'),
     })
     let res: any
     before(async () => {

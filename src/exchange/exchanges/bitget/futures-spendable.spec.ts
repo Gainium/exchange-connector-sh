@@ -7,7 +7,7 @@ process.env.NODE_ENV = 'testing'
  * `crossedMaxAvailable`, which already subtracts the unrealized loss of the
  * open cross positions. `free` was derived as `wallet balance - committed`
  * and never subtracted that loss, so a bot with losing cross positions saw a
- * free balance far above what the venue would let it spend: it sent safety
+ * free balance far above what the venue would let it spend: it sent DCA
  * orders, the venue refused them, and the refusal message quoted that `free`
  * next to a much smaller required amount.
  *

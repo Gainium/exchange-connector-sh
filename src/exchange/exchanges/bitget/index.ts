@@ -324,7 +324,13 @@ class BitgetExchange extends AbstractExchange implements Exchange {
     if ((await this.accountMode()) === 'uta') {
       return uta()
     }
-    const res = await classic()
+    const res =
+      (await classic()) ??
+      // A classic method that falls through without a result must still give
+      // the caller a NOTOK answer, not a TypeError on `res.status` below.
+      this.returnBad(this.getEmptyTimeProfile())(
+        new Error(`${this.exchangeProblems}no result`),
+      )
     // A classic refusal means nothing was accepted (an order included), so
     // re-sending through v3 cannot act twice.
     if (
@@ -1110,7 +1116,9 @@ class BitgetExchange extends AbstractExchange implements Exchange {
           timeProfile =
             (await this.checkLimits('setFuturesLeverage', 0, timeProfile)) ||
             timeProfile
-          this.client
+          // Awaited per side: a refusal on either side is the caller's answer,
+          // not something to drop while reporting success.
+          const refused = await this.client
             .setFuturesLeverage({
               symbol,
               productType,
@@ -1118,6 +1126,16 @@ class BitgetExchange extends AbstractExchange implements Exchange {
               marginCoin,
               holdSide,
             })
+            .then((result) =>
+              result.code === '00000'
+                ? null
+                : this.handleBitgetErrors(
+                    this.classic_futures_changeLeverage,
+                    symbol,
+                    leverage,
+                    this.endProfilerTime(timeProfile, 'exchange'),
+                  )(new BitgetError(result.msg, +result.code)),
+            )
             .catch(
               this.handleBitgetErrors(
                 this.classic_futures_changeLeverage,
@@ -1126,8 +1144,13 @@ class BitgetExchange extends AbstractExchange implements Exchange {
                 this.endProfilerTime(timeProfile, 'exchange'),
               ),
             )
+          if (refused) {
+            return refused
+          }
         }
-        return this.returnGood<number>(timeProfile)(leverage)
+        return this.returnGood<number>(
+          this.endProfilerTime(timeProfile, 'exchange'),
+        )(leverage)
       }
       return this.client
         .setFuturesLeverage({
@@ -1157,7 +1180,7 @@ class BitgetExchange extends AbstractExchange implements Exchange {
           ),
         )
     } catch (e) {
-      this.handleBitgetErrors(
+      return this.handleBitgetErrors(
         this.classic_futures_changeLeverage,
         symbol,
         leverage,

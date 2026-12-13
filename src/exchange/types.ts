@@ -342,6 +342,19 @@ type Asset = {
 
 export type FreeAsset = Asset[]
 
+/**
+ * One asset's balance exactly as the venue reported it, before it is reduced
+ * to free/locked. Only Kraken spot (`BalanceEx`) answers this; the fields are
+ * the venue's decimal strings. It never carries a credential.
+ */
+export type RawBalanceRow = {
+  asset: string
+  balance: string
+  credit: string
+  credit_used: string
+  hold_trade: string
+}
+
 export type FuturesFreeAsset = Omit<Asset, 'locked'>[]
 export type UserFee = {
   maker: number

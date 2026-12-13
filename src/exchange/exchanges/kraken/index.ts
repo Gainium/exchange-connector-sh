@@ -15,6 +15,7 @@ import {
   ExchangeIntervals,
   AccountFill,
   FreeAsset,
+  RawBalanceRow,
   LeverageBracket,
   OrderStatusType,
   OrderTypes,
@@ -42,7 +43,7 @@ import {
 } from '../../../kraken-custom'
 import limitHelper, { krakenCancelCostForAge } from './limit'
 import { krakenLadderFee, krakenOrderFee } from './fees'
-import { krakenSpotFreeLocked } from './balance'
+import { krakenSpotFreeLocked, krakenSpotRawRow } from './balance'
 import {
   aggregateCandles,
   krakenSpotCandleSource,
@@ -2030,6 +2031,46 @@ class KrakenExchange extends AbstractExchange implements Exchange {
       .catch(
         this.handleKrakenErrors(
           this.getBalance,
+          this.endProfilerTime(timeProfile, 'exchange'),
+        ),
+      )
+  }
+
+  /**
+   * Spot `BalanceEx` rows BEFORE {@link krakenSpotFreeLocked} reduces them —
+   * balance / credit / credit_used / hold_trade per asset, read-only. Same
+   * endpoint and rate cost as the spot `getBalance`. Futures has no such row
+   * and falls to the base class's NOTOK.
+   */
+  async getRawBalance(
+    timeProfile = this.getEmptyTimeProfile(),
+  ): Promise<BaseReturn<RawBalanceRow[]>> {
+    if (this.usdm) {
+      return super.getRawBalance()
+    }
+    if (!this.spotClient) {
+      return this.errorClient(timeProfile)
+    }
+    timeProfile =
+      (await this.checkLimits('getAccountBalance', undefined, timeProfile)) ||
+      timeProfile
+    timeProfile = this.startProfilerTime(timeProfile, 'exchange')
+    return this.spotClient
+      .getExtendedBalance()
+      .then(async (result) => {
+        timeProfile = this.endProfilerTime(timeProfile, 'exchange')
+        if (!result.result) {
+          throw new Error('Failed to get balance')
+        }
+        const rows: RawBalanceRow[] = Object.entries(result.result).map(
+          ([asset, b]) =>
+            krakenSpotRawRow(this.symbolMapper.getActualAssetName(asset), b),
+        )
+        return this.returnGood<RawBalanceRow[]>(timeProfile)(rows)
+      })
+      .catch(
+        this.handleKrakenErrors(
+          this.getRawBalance,
           this.endProfilerTime(timeProfile, 'exchange'),
         ),
       )

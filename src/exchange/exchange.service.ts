@@ -11,6 +11,7 @@ import {
   ExchangeInfo,
   ExchangeIntervals,
   FreeAsset,
+  RawBalanceRow,
   UserFee,
   MarginType,
   TradeTypeEnum,
@@ -354,6 +355,20 @@ export class ExchangeService {
       auth.bybithost,
       auth.subaccount,
     ).getBalance()
+  }
+
+  getUserRawBalance(auth: AuthData): Promise<BaseReturn<RawBalanceRow[]>> {
+    return this.getExchange(
+      auth.exchange,
+      auth.key,
+      auth.secret,
+      auth.passphrase,
+      auth.keystype,
+      auth.okxsource,
+      auth.code,
+      auth.bybithost,
+      auth.subaccount,
+    ).getRawBalance()
   }
 
   getMarginAvailableUsd(auth: AuthData): Promise<BaseReturn<number | null>> {

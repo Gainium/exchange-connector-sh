@@ -286,6 +286,16 @@ export class ExchangeController {
   }
 
   /**
+   * Balance rows as the venue reported them, before the free/locked reduction
+   * (Kraken spot `BalanceEx` only; every other venue answers NOTOK). Read-only.
+   * Outside every balancer `publicUrl` prefix, so it routes to the private pool.
+   */
+  @Get('/balanceRaw')
+  async getUserRawBalance(@Headers() headers: AuthData) {
+    return this.exchangeService.getUserRawBalance(headers)
+  }
+
+  /**
    * USD margin available on pooled-collateral futures accounts (Kraken Futures
    * flex). `data: null` means the venue has no such pool and the caller should
    * size off the quote-asset balance from `/balance`.

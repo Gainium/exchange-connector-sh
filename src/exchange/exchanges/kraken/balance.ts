@@ -42,3 +42,29 @@ export function krakenSpotFreeLocked(row: KrakenExtendedBalanceRow): {
   // subtraction residue (0.1 + 0.2 style) without touching a real digit.
   return { free: +free.toFixed(12), locked }
 }
+
+/**
+ * The raw row for `/balanceRaw`: the four venue fields as Kraken sent them,
+ * a missing one as `"0"`. Only these keys are copied, so nothing else the
+ * venue may add to the row ever reaches a caller.
+ */
+export function krakenSpotRawRow(
+  asset: string,
+  row: KrakenExtendedBalanceRow,
+): {
+  asset: string
+  balance: string
+  credit: string
+  credit_used: string
+  hold_trade: string
+} {
+  const f = (v: string | undefined) =>
+    typeof v === 'string' && v.trim() !== '' ? v : '0'
+  return {
+    asset,
+    balance: f(row?.balance),
+    credit: f(row?.credit),
+    credit_used: f(row?.credit_used),
+    hold_trade: f(row?.hold_trade),
+  }
+}

@@ -9,6 +9,7 @@ import type {
   CommonOrder,
   ExchangeInfo,
   FreeAsset,
+  RawBalanceRow,
   OrderTypes,
   OrderTypeT,
   ReturnBad,
@@ -47,6 +48,8 @@ export interface Exchange {
   getBalance(): Promise<BaseReturn<FreeAsset>>
 
   getMarginAvailableUsd(): Promise<BaseReturn<number | null>>
+
+  getRawBalance(): Promise<BaseReturn<RawBalanceRow[]>>
 
   getSharedWallet(): Promise<BaseReturn<boolean | null>>
 
@@ -451,6 +454,19 @@ abstract class AbsctractExchange implements Exchange {
    */
   async getMarginAvailableUsd(): Promise<BaseReturn<number | null>> {
     return this.returnGood<number | null>(this.getEmptyTimeProfile(), [])(null)
+  }
+
+  /**
+   * The account's balance rows as the venue reported them, BEFORE they are
+   * reduced to free/locked — a read-only diagnostic, not a sizing input. Only
+   * Kraken spot answers (its `BalanceEx` carries a credit line that free/locked
+   * cannot show). Every other venue answers NOTOK with a reason, never throws.
+   */
+  async getRawBalance(): Promise<BaseReturn<RawBalanceRow[]>> {
+    return this.returnBad(
+      this.getEmptyTimeProfile(),
+      [],
+    )(new Error('Raw balance is not available for this exchange'))
   }
 
   /**

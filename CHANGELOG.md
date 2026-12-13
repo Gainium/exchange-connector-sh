@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.30.13] - 2026-12-13
+
+### Fixed
+
+- Bitget: a classic-account leverage change that the venue refuses now returns the venue's reason instead of an internal server error, and on isolated hedge-mode accounts both per-side leverage calls are awaited and a refusal is reported.
+
 ## [1.30.12] - 2026-12-07
 
 ### Security

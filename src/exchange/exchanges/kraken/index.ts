@@ -16,6 +16,7 @@ import {
   AccountFill,
   FreeAsset,
   RawBalanceRow,
+  AccountLogEntry,
   LeverageBracket,
   OrderStatusType,
   OrderTypes,
@@ -44,6 +45,11 @@ import {
 import limitHelper, { krakenCancelCostForAge } from './limit'
 import { krakenLadderFee, krakenOrderFee } from './fees'
 import { krakenSpotFreeLocked, krakenSpotRawRow } from './balance'
+import {
+  krakenAccountLogCount,
+  krakenAccountLogRow,
+  KrakenAccountLogRaw,
+} from './accountLog'
 import {
   aggregateCandles,
   krakenSpotCandleSource,
@@ -2071,6 +2077,56 @@ class KrakenExchange extends AbstractExchange implements Exchange {
       .catch(
         this.handleKrakenErrors(
           this.getRawBalance,
+          this.endProfilerTime(timeProfile, 'exchange'),
+        ),
+      )
+  }
+
+  /**
+   * Futures account log (`api/history/v3/account-log`), newest first: what the
+   * venue booked per fill / liquidation / funding — fee, realised P&L, price,
+   * execution id. Read-only. `beforeMs` pages backwards; `count` is clamped by
+   * {@link krakenAccountLogCount}. Unlisted in FUTURES_COSTS, so the limiter
+   * charges the (higher) unknown-method cost. Spot falls to the base NOTOK.
+   */
+  async getAccountLog(
+    beforeMs?: number,
+    count?: number,
+    timeProfile = this.getEmptyTimeProfile(),
+  ): Promise<BaseReturn<AccountLogEntry[]>> {
+    if (!this.usdm) {
+      return super.getAccountLog()
+    }
+    if (!this.derivativesClient) {
+      return this.errorClient(timeProfile)
+    }
+    timeProfile =
+      (await this.checkLimits('getAccountLog', undefined, timeProfile)) ||
+      timeProfile
+    timeProfile = this.startProfilerTime(timeProfile, 'exchange')
+    return this.derivativesClient
+      .getAccountLog({
+        sort: 'desc',
+        count: krakenAccountLogCount(count),
+        ...(Number.isFinite(beforeMs) && (beforeMs as number) > 0
+          ? { before: beforeMs }
+          : {}),
+      })
+      .then(async (result) => {
+        timeProfile = this.endProfilerTime(timeProfile, 'exchange')
+        if (!result || !Array.isArray(result.logs)) {
+          throw new Error('Failed to get account log')
+        }
+        const rows = (result.logs as KrakenAccountLogRaw[]).map(
+          krakenAccountLogRow,
+        )
+        return this.returnGood<AccountLogEntry[]>(timeProfile)(rows)
+      })
+      .catch(
+        this.handleKrakenErrors(
+          this.getAccountLog,
+          beforeMs,
+          count,
           this.endProfilerTime(timeProfile, 'exchange'),
         ),
       )

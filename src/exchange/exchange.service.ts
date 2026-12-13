@@ -12,6 +12,7 @@ import {
   ExchangeIntervals,
   FreeAsset,
   RawBalanceRow,
+  AccountLogEntry,
   UserFee,
   MarginType,
   TradeTypeEnum,
@@ -415,6 +416,24 @@ export class ExchangeService {
       auth.bybithost,
       auth.subaccount,
     ).getAccountFills(sinceMs, symbol || undefined)
+  }
+
+  getAccountLog(
+    auth: AuthData,
+    beforeMs?: number,
+    count?: number,
+  ): Promise<BaseReturn<AccountLogEntry[]>> {
+    return this.getExchange(
+      auth.exchange,
+      auth.key,
+      auth.secret,
+      auth.passphrase,
+      auth.keystype,
+      auth.okxsource,
+      auth.code,
+      auth.bybithost,
+      auth.subaccount,
+    ).getAccountLog(beforeMs, count)
   }
 
   verifyUser(

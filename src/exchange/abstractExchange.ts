@@ -10,6 +10,7 @@ import type {
   ExchangeInfo,
   FreeAsset,
   RawBalanceRow,
+  AccountLogEntry,
   OrderTypes,
   OrderTypeT,
   ReturnBad,
@@ -50,6 +51,11 @@ export interface Exchange {
   getMarginAvailableUsd(): Promise<BaseReturn<number | null>>
 
   getRawBalance(): Promise<BaseReturn<RawBalanceRow[]>>
+
+  getAccountLog(
+    beforeMs?: number,
+    count?: number,
+  ): Promise<BaseReturn<AccountLogEntry[]>>
 
   getSharedWallet(): Promise<BaseReturn<boolean | null>>
 
@@ -467,6 +473,21 @@ abstract class AbsctractExchange implements Exchange {
       this.getEmptyTimeProfile(),
       [],
     )(new Error('Raw balance is not available for this exchange'))
+  }
+
+  /**
+   * The venue's account log — fee, realised P&L and price per fill,
+   * liquidation or funding entry, newest first, read-only. Only Kraken
+   * Futures answers; every other venue answers NOTOK, never throws.
+   */
+  async getAccountLog(
+    _beforeMs?: number,
+    _count?: number,
+  ): Promise<BaseReturn<AccountLogEntry[]>> {
+    return this.returnBad(
+      this.getEmptyTimeProfile(),
+      [],
+    )(new Error('Account log is not available for this exchange'))
   }
 
   /**

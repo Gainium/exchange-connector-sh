@@ -334,6 +334,25 @@ export class ExchangeController {
     )
   }
 
+  /**
+   * The venue's account log, newest first — fee, realised P&L, price and
+   * execution id per fill / liquidation / funding entry. Read-only. Only
+   * Kraken Futures answers; elsewhere NOTOK. `before` (ms) pages backwards,
+   * `count` defaults to 100 (max 500).
+   */
+  @Get('/accountLog')
+  async getAccountLog(
+    @Headers() headers: AuthData,
+    @Query('before') before: string = null,
+    @Query('count') count: string = null,
+  ) {
+    return this.exchangeService.getAccountLog(
+      headers,
+      before ? +before : undefined,
+      count ? +count : undefined,
+    )
+  }
+
   @Get('/accountType')
   async accountType(@Headers() headers: AuthData) {
     const result = await this.exchangeService.accountType(headers)

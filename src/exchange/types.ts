@@ -355,6 +355,34 @@ export type RawBalanceRow = {
   hold_trade: string
 }
 
+/**
+ * One account-log entry as the venue booked it — fee, realised P&L and price
+ * of a fill, liquidation, funding or transfer. Only Kraken Futures answers.
+ * The venue reports no quantity here; join `execution` to `AccountFill.fillId`
+ * for the size. Numbers are the venue's, never recomputed; absent = null.
+ */
+export type AccountLogEntry = {
+  id: number
+  date: string
+  timestamp: number | null
+  /** The venue's entry type, e.g. `futures trade`, `liquidation fee`. */
+  info: string
+  asset: string
+  contract: string | null
+  /** The fill / execution id this entry books, when it books one. */
+  execution: string | null
+  fee: number | null
+  realizedPnl: number | null
+  realizedFunding: number | null
+  tradePrice: number | null
+  markPrice: number | null
+  liquidationFee: number | null
+  oldBalance: number | null
+  newBalance: number | null
+  marginAccount: string | null
+  bookingUid: string | null
+}
+
 export type FuturesFreeAsset = Omit<Asset, 'locked'>[]
 export type UserFee = {
   maker: number

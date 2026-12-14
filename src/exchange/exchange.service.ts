@@ -1,5 +1,7 @@
 import {
   AccountFill,
+  BuilderApprovedUser,
+  ExchangeAgent,
   AllPricesResponse,
   BaseReturn,
   BatchOpenOrder,
@@ -398,6 +400,36 @@ export class ExchangeService {
       auth.bybithost,
       auth.subaccount,
     ).getSharedWallet()
+  }
+
+  getAgents(auth: AuthData): Promise<BaseReturn<ExchangeAgent[]>> {
+    return this.getExchange(
+      auth.exchange,
+      auth.key,
+      auth.secret,
+      auth.passphrase,
+      auth.keystype,
+      auth.okxsource,
+      auth.code,
+      auth.bybithost,
+      auth.subaccount,
+    ).getAgents()
+  }
+
+  getBuilderApprovedUsers(
+    auth: AuthData,
+  ): Promise<BaseReturn<BuilderApprovedUser[]>> {
+    return this.getExchange(
+      auth.exchange,
+      auth.key,
+      auth.secret,
+      auth.passphrase,
+      auth.keystype,
+      auth.okxsource,
+      undefined,
+      auth.bybithost,
+      auth.subaccount,
+    ).getBuilderApprovedUsers()
   }
 
   getAccountFills(

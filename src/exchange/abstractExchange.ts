@@ -27,6 +27,8 @@ import type {
   ReferralStatus,
   TraderSummary,
   KeyPermissions,
+  ExchangeAgent,
+  BuilderApprovedUser,
 } from './types'
 import { ExchangeIntervals, StatusEnum, PositionInfo } from './types'
 
@@ -63,6 +65,10 @@ export interface Exchange {
     sinceMs?: number,
     symbol?: string,
   ): Promise<BaseReturn<AccountFill[]>>
+
+  getAgents(): Promise<BaseReturn<ExchangeAgent[]>>
+
+  getBuilderApprovedUsers(): Promise<BaseReturn<BuilderApprovedUser[]>>
 
   openOrder(order: {
     symbol: string
@@ -523,6 +529,29 @@ abstract class AbsctractExchange implements Exchange {
     _symbol?: string,
   ): Promise<BaseReturn<AccountFill[]>> {
     return this.returnGood<AccountFill[]>(this.getEmptyTimeProfile(), [])([])
+  }
+
+  /**
+   * The API wallets ("agents") approved on this account, with their expiry.
+   * Only wallet-signed venues that list them (Aster) answer; NOTOK elsewhere.
+   */
+  async getAgents(): Promise<BaseReturn<ExchangeAgent[]>> {
+    return this.returnBad(
+      this.getEmptyTimeProfile(),
+      [],
+    )(new Error('Method not supported'))
+  }
+
+  /**
+   * Every wallet that approved our builder fee, read with the BUILDER's own
+   * credentials (one call for all users). Complete or NOTOK, never partial.
+   * Only Aster answers; NOTOK elsewhere.
+   */
+  async getBuilderApprovedUsers(): Promise<BaseReturn<BuilderApprovedUser[]>> {
+    return this.returnBad(
+      this.getEmptyTimeProfile(),
+      [],
+    )(new Error('Method not supported'))
   }
 
   /** Open order abstract function

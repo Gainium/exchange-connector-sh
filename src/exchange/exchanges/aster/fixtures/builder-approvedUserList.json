@@ -1,0 +1,25 @@
+{
+  "method": "GET",
+  "path": "/fapi/v3/builder/approvedUserList",
+  "status": 200,
+  "ms": 288,
+  "headers": {
+    "x-mbx-used-weight-1m": "0"
+  },
+  "body": {
+    "rows": [
+      {
+        "userAddress": "0x00000000000000000000000000000000a57e7001",
+        "builderAddress": "0x00000000000000000000000000000000a57e7b01",
+        "maxFeeRate": 0.0005,
+        "builderName": "GainiumTest",
+        "approveTime": 1797261021569
+      }
+    ],
+    "total": 1,
+    "currentPage": 1,
+    "totalPages": 1,
+    "pageSize": 100,
+    "hasMore": false
+  }
+}

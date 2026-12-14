@@ -315,6 +315,25 @@ export class ExchangeController {
   }
 
   /**
+   * API wallets ("agents") approved on the account, with expiry (ms) and
+   * permissions. Read-only, signed with the account's own agent. Aster only.
+   */
+  @Get('/agents')
+  async getAgents(@Headers() headers: AuthData) {
+    return this.exchangeService.getAgents(headers)
+  }
+
+  /**
+   * Every wallet that approved our builder fee, `{ userAddress, maxFeeRate }`,
+   * all pages. Headers carry the BUILDER's wallet (key) and its read-only
+   * agent (secret). Complete list or NOTOK. Aster only.
+   */
+  @Get('/builder/approvedUsers')
+  async getBuilderApprovedUsers(@Headers() headers: AuthData) {
+    return this.exchangeService.getBuilderApprovedUsers(headers)
+  }
+
+  /**
    * Executions on the account, newest first — NOT the public tape (`/trades`).
    * Read-only, for reconciling what the venue did against what we recorded.
    * `since` (ms) pages backwards through history. `symbol` narrows the read

@@ -193,6 +193,33 @@ export type AccountFill = {
   realizedPnl?: string
 }
 
+/**
+ * An API wallet ("agent") approved on a wallet-signed venue's account, as the
+ * venue lists it (Aster `GET /fapi/v3/agent`). Read with the account's own
+ * agent; main-app syncs `expired` to warn before an agent lapses.
+ */
+export type ExchangeAgent = {
+  agentAddress: string
+  agentName: string
+  /** Expiry, ms epoch. */
+  expired: number
+  ipWhitelist: string
+  canRead: boolean
+  canSpotTrade: boolean
+  canPerpTrade: boolean
+  canWithdraw: boolean
+}
+
+/**
+ * A wallet that approved our builder fee, from the BUILDER's own list
+ * (Aster `GET /fapi/v3/builder/approvedUserList`). `maxFeeRate` is the cap
+ * the wallet approved, as a fraction (0.0005 = 0.05 %).
+ */
+export type BuilderApprovedUser = {
+  userAddress: string
+  maxFeeRate: number
+}
+
 export type FundingRateResponse = {
   /** Universal symbol, e.g. BTCUSDT */
   symbol: string

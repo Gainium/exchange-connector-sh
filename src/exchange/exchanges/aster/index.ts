@@ -5,6 +5,8 @@ import AbstractExchange, {
 import { noBookTicker, toBookTicker } from '../bookTicker'
 import {
   AccountFill,
+  BuilderApprovedUser,
+  ExchangeAgent,
   AllPricesResponse,
   BaseReturn,
   CandleResponse,
@@ -1310,28 +1312,72 @@ class AsterExchange extends AbstractExchange implements Exchange {
     return this.notSupported()
   }
 
-  /** The agents approved on this wallet (`GET /fapi/v3/agent`). */
-  async getAgents(): Promise<
-    BaseReturn<
-      {
-        agentAddress: string
-        agentName: string
-        ipWhitelist: string
-        expired: number
-        canRead: boolean
-        canPerpTrade: boolean
-        canSpotTrade: boolean
-        canWithdraw: boolean
-      }[]
-    >
-  > {
+  /**
+   * The agents approved on this wallet (`GET /fapi/v3/agent`), normalised:
+   * `expired` as a ms number, flags as booleans.
+   */
+  override async getAgents(): Promise<BaseReturn<ExchangeAgent[]>> {
     return this.run('getAgents', 5, 0, async () => {
-      const r = await this.client.signedRequest<never[]>(
+      const r = await this.client.signedRequest<Record<string, unknown>[]>(
         'GET',
         '/fapi/v3/agent',
       )
-      return r.data ?? []
+      return (Array.isArray(r.data) ? r.data : []).map(asterAgentRow)
     })
+  }
+
+  /**
+   * Every wallet that approved this builder, from the builder's own
+   * `GET /fapi/v3/builder/approvedUserList` (key = builder wallet, secret =
+   * the builder's read-only agent). Every page, until `hasMore` is false. A
+   * page that fails, or a page that does not say whether more follow, fails
+   * the whole call: a partial list would read as "these users revoked".
+   */
+  override async getBuilderApprovedUsers(): Promise<
+    BaseReturn<BuilderApprovedUser[]>
+  > {
+    const out: BuilderApprovedUser[] = []
+    let last: BaseReturn<AsterApprovedUserPage> | undefined
+    for (let page = 1; page <= ASTER_APPROVED_USERS_MAX_PAGES; page++) {
+      last = await this.run('getBuilderApprovedUsers', 5, 0, async () => {
+        const r = await this.client.signedRequest<AsterApprovedUserPage>(
+          'GET',
+          '/fapi/v3/builder/approvedUserList',
+          { page, limit: ASTER_APPROVED_USERS_PAGE_SIZE },
+        )
+        const body = r.data
+        if (
+          !body ||
+          !Array.isArray(body.rows) ||
+          typeof body.hasMore !== 'boolean'
+        ) {
+          throw new AsterError(
+            `Aster approvedUserList page ${page}: unexpected answer`,
+            -1,
+            200,
+          )
+        }
+        return body
+      })
+      if (last.status !== StatusEnum.ok) {
+        return last as unknown as BaseReturn<BuilderApprovedUser[]>
+      }
+      for (const row of last.data.rows) {
+        const user = `${row?.userAddress ?? ''}`
+        const fee = Number(row?.maxFeeRate)
+        if (isAsterAddress(user) && Number.isFinite(fee)) {
+          out.push({ userAddress: user, maxFeeRate: fee })
+        }
+      }
+      if (!last.data.hasMore) {
+        return this.returnGood<BuilderApprovedUser[]>(last.timeProfile)(out)
+      }
+    }
+    return this.returnBad(last?.timeProfile ?? this.getEmptyTimeProfile())(
+      new Error(
+        `Aster approvedUserList: more than ${ASTER_APPROVED_USERS_MAX_PAGES} pages`,
+      ),
+    ) as BaseReturn<BuilderApprovedUser[]>
   }
 
   /**
@@ -1371,6 +1417,29 @@ class AsterExchange extends AbstractExchange implements Exchange {
 }
 
 /** Pure form of {@link AsterExchange.getAffiliate}'s decision. */
+/** One `GET /fapi/v3/agent` row, normalised. */
+export const asterAgentRow = (a: Record<string, unknown>): ExchangeAgent => ({
+  agentAddress: `${a?.agentAddress ?? ''}`,
+  agentName: `${a?.agentName ?? ''}`,
+  expired: Number(a?.expired),
+  ipWhitelist: `${a?.ipWhitelist ?? ''}`,
+  canRead: a?.canRead === true,
+  canSpotTrade: a?.canSpotTrade === true,
+  canPerpTrade: a?.canPerpTrade === true,
+  canWithdraw: a?.canWithdraw === true,
+})
+
+/** One page of `GET /fapi/v3/builder/approvedUserList`. */
+type AsterApprovedUserPage = {
+  rows: { userAddress?: string; maxFeeRate?: number | string }[]
+  hasMore: boolean
+}
+
+/** Aster's largest page for approvedUserList. */
+export const ASTER_APPROVED_USERS_PAGE_SIZE = 1000
+/** 1M approvals; past this the answer is not trusted. */
+export const ASTER_APPROVED_USERS_MAX_PAGES = 1000
+
 export const asterApprovalCoversFee = (
   approvals: { builderAddress: string; maxFeeRate: number | string }[],
   builder: string,

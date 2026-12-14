@@ -37,10 +37,10 @@ const QTY = 0.001
 
 type Creds = { user: string; signer: string; signerKey: string }
 
-const loadCreds = (): Creds => {
-  const file =
-    process.env.ASTER_CONTRACT_CREDS ??
-    path.join(os.homedir(), '.claude', 'gainium-aster-testnet-ares.json')
+const loadCreds = (
+  file = process.env.ASTER_CONTRACT_CREDS ??
+    path.join(os.homedir(), '.claude', 'gainium-aster-testnet-ares.json'),
+): Creds => {
   const c = JSON.parse(fs.readFileSync(file, 'utf8'))
   if (c.env && `${c.env}`.toLowerCase() !== 'testnet') {
     throw new Error(
@@ -462,6 +462,54 @@ const main = async () => {
       assert(p.withdraw !== 'unknown', `unknown: ${p.detail}`)
       return `withdraw ${p.withdraw}, ip ${p.ipRestricted}`
     })
+
+    await check(
+      'GET /agents: our agent listed, with a future expiry',
+      async () => {
+        const agents = ok(await ex.getAgents(), 'agents')
+        const me = agents.find(
+          (a) =>
+            a.agentAddress.toLowerCase() === ex.client.signer.toLowerCase(),
+        )
+        assert(me, `signer not among ${agents.length} agents`)
+        assert(
+          Number.isFinite(me.expired) && me.expired > Date.now(),
+          `expired ${me.expired}`,
+        )
+        assert(me.canPerpTrade === true, 'agent cannot trade perps')
+        return `${agents.length} agents; ours "${me.agentName}" until ${new Date(me.expired).toISOString().slice(0, 10)}`
+      },
+    )
+
+    await check(
+      'GET /builder/approvedUsers (builder agent): test user at 0.0005',
+      async () => {
+        const builder = loadCreds(
+          process.env.ASTER_CONTRACT_BUILDER_CREDS ??
+            path.join(
+              os.homedir(),
+              '.claude',
+              'gainium-aster-testnet-builder.json',
+            ),
+        )
+        const bx = new AsterExchange(
+          Futures.usdm,
+          builder.user,
+          builder.signerKey,
+        )
+        assert(
+          bx.client.host === ASTER_TESTNET_HOST,
+          'builder client not on testnet',
+        )
+        const users = ok(await bx.getBuilderApprovedUsers(), 'approvedUsers')
+        const mine = users.find(
+          (u) => u.userAddress.toLowerCase() === creds.user.toLowerCase(),
+        )
+        assert(mine, `test user not among ${users.length} approved users`)
+        assert(mine.maxFeeRate === 0.0005, `maxFeeRate ${mine.maxFeeRate}`)
+        return `${users.length} approved; test user cap ${mine.maxFeeRate}`
+      },
+    )
 
     await check('builder fee not approved → -5025 mapped', async () => {
       // A builder this wallet never approved. Orders far from price so a

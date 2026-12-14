@@ -1317,6 +1317,33 @@ class HyperliquidMidsCache {
 class HyperliquidExchange extends AbstractExchange implements Exchange {
   static FUTURES_BUILDER_FEE = 0.00045
   static SPOT_BUILDER_FEE = 0.0007
+  /**
+   * Does a `maxBuilderFee` answer (tenths of a basis point) cover the fee this
+   * leg's orders carry? Hyperliquid accepts an order whose builder fee is at
+   * or below the approved maximum, so a wallet that approved MORE than ours
+   * qualifies. The old check demanded exactly the spot fee, which refused a
+   * wallet approved at a higher cap.
+   */
+  /**
+   * Hyperliquid's own words for a revoked or lowered builder-fee approval name
+   * neither the builder nor the fix. Keep them first (callers match on them)
+   * and say what to do.
+   */
+  static explainOrderError(error: string) {
+    return /builder fee has not been approved/i.test(`${error}`)
+      ? `${error} Your wallet no longer approves Gainium's builder fee, so Hyperliquid refuses this order. Approve it again from Exchanges: one signature in your wallet.`
+      : error
+  }
+
+  static approvalCoversBuilderFee(approved: unknown, futures: boolean) {
+    const n = Number(approved)
+    const required = Math.round(
+      (futures
+        ? HyperliquidExchange.FUTURES_BUILDER_FEE
+        : HyperliquidExchange.SPOT_BUILDER_FEE) * 100000,
+    )
+    return Number.isFinite(n) && n >= required
+  }
   static MAX_DECIMALS_FUTURES = 6
   static MAX_DECIMALS_SPOT = 8
   static MAX_FIGURES = 5
@@ -1571,7 +1598,7 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
       })
       timeProfile = this.endProfilerTime(timeProfile, 'exchange')
       return this.returnGood<boolean>(timeProfile)(
-        get === HyperliquidExchange.SPOT_BUILDER_FEE * 100000,
+        HyperliquidExchange.approvalCoversBuilderFee(get, !!this.futures),
       )
     } catch (e) {
       return this.handleHyperliquidErrors(
@@ -2121,7 +2148,14 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
             this.openOrder,
             order,
             this.endProfilerTime(timeProfile, 'exchange'),
-          )(new HyperliquidError(result.response.data.statuses[0].error, 0))
+          )(
+            new HyperliquidError(
+              HyperliquidExchange.explainOrderError(
+                result.response.data.statuses[0].error,
+              ),
+              0,
+            ),
+          )
         }
         // Discovery hint: mark this order's builder dex active so the next
         // balance/positions poll queries it immediately instead of waiting for

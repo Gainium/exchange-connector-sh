@@ -1,0 +1,13 @@
+{
+  "method": "POST",
+  "path": "/fapi/v3/marginType",
+  "status": 400,
+  "ms": 401,
+  "headers": {
+    "x-mbx-used-weight-1m": "0"
+  },
+  "body": {
+    "code": -4046,
+    "msg": "No need to change margin type."
+  }
+}

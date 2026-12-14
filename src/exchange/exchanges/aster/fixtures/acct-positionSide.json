@@ -1,0 +1,12 @@
+{
+  "method": "GET",
+  "path": "/fapi/v3/positionSide/dual",
+  "status": 200,
+  "ms": 765,
+  "headers": {
+    "x-mbx-used-weight-1m": "0"
+  },
+  "body": {
+    "dualSidePosition": false
+  }
+}

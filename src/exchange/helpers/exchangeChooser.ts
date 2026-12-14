@@ -6,6 +6,7 @@ import BitgetExchange from '../exchanges/bitget'
 import CoinbaseExchange from '../exchanges/coinbase'
 import HyperliquidExchange from '../exchanges/hyperliquid'
 import KrakenExchange from '../exchanges/kraken'
+import AsterExchange from '../exchanges/aster'
 import { ExchangeDomain, ExchangeEnum, Futures } from '../types'
 import { createExchangeFactory } from './createExchangeFactoryUtils'
 
@@ -85,6 +86,9 @@ class ExchangeChooser {
     }
     if (exchange === ExchangeEnum.krakenUsdm) {
       return createExchangeFactory(KrakenExchange, ...[Futures.usdm])
+    }
+    if (exchange === ExchangeEnum.asterUsdm) {
+      return createExchangeFactory(AsterExchange, ...[Futures.usdm])
     }
   }
 }

@@ -1,0 +1,29 @@
+{
+  "method": "GET",
+  "path": "/fapi/v3/userTrades",
+  "status": 200,
+  "ms": 1353,
+  "headers": {
+    "x-mbx-used-weight-1m": "0"
+  },
+  "body": [
+    {
+      "symbol": "BTCUSDT",
+      "id": 188688640,
+      "orderId": 2511213490,
+      "side": "BUY",
+      "price": "46889.30",
+      "qty": "0.001",
+      "realizedPnl": "0",
+      "marginAsset": "USDT",
+      "quoteQty": "46.88930",
+      "commission": "0.09640511",
+      "commissionAsset": "ASTER",
+      "time": 1797261064450,
+      "positionSide": "BOTH",
+      "orderType": "MARKET",
+      "maker": false,
+      "buyer": true
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "method": "POST",
+  "path": "/fapi/v3/order",
+  "status": 400,
+  "ms": 805,
+  "headers": {
+    "x-mbx-order-count-10s": "1",
+    "x-mbx-order-count-1m": "0",
+    "x-mbx-used-weight-1m": "0"
+  },
+  "body": {
+    "code": -1130,
+    "msg": "Data sent for parameter 'feeRate' is not valid."
+  }
+}

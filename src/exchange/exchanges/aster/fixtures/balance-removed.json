@@ -1,0 +1,13 @@
+{
+  "method": "GET",
+  "path": "/fapi/v3/balance",
+  "status": 400,
+  "ms": 1849,
+  "headers": {
+    "x-mbx-used-weight-1m": "0"
+  },
+  "body": {
+    "code": -1000,
+    "msg": "No agent found"
+  }
+}

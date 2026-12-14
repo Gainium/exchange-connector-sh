@@ -1,0 +1,38 @@
+{
+  "method": "POST",
+  "path": "/fapi/v3/order",
+  "status": 200,
+  "ms": 797,
+  "headers": {
+    "x-mbx-order-count-10s": "2",
+    "x-mbx-order-count-1m": "0",
+    "x-mbx-used-weight-1m": "0"
+  },
+  "body": {
+    "orderId": 2511213490,
+    "symbol": "BTCUSDT",
+    "status": "FILLED",
+    "clientOrderId": "gmxneu052bm05",
+    "price": "0",
+    "avgPrice": "46889.30000",
+    "origQty": "0.001",
+    "executedQty": "0.001",
+    "cumQty": "0.001",
+    "cumQuote": "46.88930",
+    "timeInForce": "GTC",
+    "type": "MARKET",
+    "reduceOnly": false,
+    "closePosition": false,
+    "side": "BUY",
+    "positionSide": "BOTH",
+    "stopPrice": "0",
+    "workingType": "CONTRACT_PRICE",
+    "priceProtect": false,
+    "origType": "MARKET",
+    "updateTime": 1797261064450,
+    "newChainData": {
+      "hash": "0xa4bb68730615c017ab048a6ee20066f8651d83830b8e80c265d6246108593445"
+    },
+    "stpMode": "EXPIRE_MAKER"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "method": "GET",
+  "path": "/fapi/v3/multiAssetsMargin",
+  "status": 200,
+  "ms": 828,
+  "headers": {
+    "x-mbx-used-weight-1m": "0"
+  },
+  "body": {
+    "multiAssetsMargin": true
+  }
+}

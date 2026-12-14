@@ -1,0 +1,13 @@
+{
+  "method": "POST",
+  "path": "/fapi/v3/order",
+  "status": 400,
+  "ms": 813,
+  "headers": {
+    "x-mbx-used-weight-1m": "0"
+  },
+  "body": {
+    "code": -5050,
+    "msg": "This function can only be used after deposit"
+  }
+}

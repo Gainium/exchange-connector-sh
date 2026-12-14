@@ -1,0 +1,13 @@
+{
+  "method": "DELETE",
+  "path": "/fapi/v3/allOpenOrders",
+  "status": 200,
+  "ms": 872,
+  "headers": {
+    "x-mbx-used-weight-1m": "0"
+  },
+  "body": {
+    "code": 200,
+    "msg": "The operation of cancel all open order is done."
+  }
+}

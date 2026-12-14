@@ -1,0 +1,14 @@
+{
+  "method": "GET",
+  "path": "/fapi/v3/commissionRate",
+  "status": 200,
+  "ms": 769,
+  "headers": {
+    "x-mbx-used-weight-1m": "0"
+  },
+  "body": {
+    "symbol": "BTCUSDT",
+    "makerCommissionRate": "0",
+    "takerCommissionRate": "0.000400"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "method": "GET",
+  "path": "/fapi/v3/order",
+  "status": 400,
+  "ms": 829,
+  "headers": {
+    "x-mbx-used-weight-1m": "0"
+  },
+  "body": {
+    "code": -2013,
+    "msg": "Order does not exist."
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "method": "POST",
+  "path": "/fapi/v3/marginType",
+  "status": 400,
+  "ms": 628,
+  "headers": {
+    "x-mbx-used-weight-1m": "0"
+  },
+  "body": {
+    "code": -4168,
+    "msg": "Unable to adjust to isolated-margin mode under the Multi-Assets mode."
+  }
+}

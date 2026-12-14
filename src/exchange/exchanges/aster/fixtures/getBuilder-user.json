@@ -1,0 +1,10 @@
+{
+  "method": "GET",
+  "path": "/fapi/v3/builder",
+  "status": 200,
+  "ms": 274,
+  "headers": {
+    "x-mbx-used-weight-1m": "0"
+  },
+  "body": []
+}

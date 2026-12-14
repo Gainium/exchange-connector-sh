@@ -1,0 +1,15 @@
+{
+  "method": "POST",
+  "path": "/fapi/v3/order",
+  "status": 400,
+  "ms": 319,
+  "headers": {
+    "x-mbx-order-count-10s": "7",
+    "x-mbx-order-count-1m": "0",
+    "x-mbx-used-weight-1m": "0"
+  },
+  "body": {
+    "code": -4164,
+    "msg": "Order's notional must be no smaller than 5.0 (unless you choose reduce only)"
+  }
+}

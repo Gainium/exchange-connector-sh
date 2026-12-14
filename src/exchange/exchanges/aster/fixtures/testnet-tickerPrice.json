@@ -1,0 +1,251 @@
+{
+  "method": "GET",
+  "path": "/fapi/v3/ticker/price",
+  "status": 200,
+  "ms": 762,
+  "headers": {
+    "x-mbx-used-weight-1m": "0"
+  },
+  "body": [
+    {
+      "symbol": "1000SHIBUSDT",
+      "price": "0.003265",
+      "time": 1797259162450
+    },
+    {
+      "symbol": "OICAPUSDT",
+      "price": "54.0000",
+      "time": 1796951511000
+    },
+    {
+      "symbol": "SPCXUSD1",
+      "price": "148.410",
+      "time": 1797259161450
+    },
+    {
+      "symbol": "RENDERUSDT",
+      "price": "1.0540000",
+      "time": 1797259161450
+    },
+    {
+      "symbol": "LINKUSDT",
+      "price": "7.248",
+      "time": 1797259160450
+    },
+    {
+      "symbol": "ASTERUSDT",
+      "price": "0.39320",
+      "time": 1797259160450
+    },
+    {
+      "symbol": "ARBUSDT",
+      "price": "0.102410",
+      "time": 1797259160450
+    },
+    {
+      "symbol": "SOLUSDT",
+      "price": "57.6400",
+      "time": 1797259162450
+    },
+    {
+      "symbol": "ETHUSDT",
+      "price": "1459.70",
+      "time": 1797259161450
+    },
+    {
+      "symbol": "DOGEUSDT",
+      "price": "0.047610",
+      "time": 1797259162450
+    },
+    {
+      "symbol": "XAUUSDT",
+      "price": "3783.7200",
+      "time": 1796708663700
+    },
+    {
+      "symbol": "OICAP3USDT",
+      "price": "90.0000",
+      "time": 1796947583400
+    },
+    {
+      "symbol": "SNXXUSDT",
+      "price": "2.58100",
+      "time": 1796639962650
+    },
+    {
+      "symbol": "LTCUSDT",
+      "price": "39.86",
+      "time": 1797259162450
+    },
+    {
+      "symbol": "STRAT1USDT",
+      "price": "90.4500",
+      "time": 1796958806750
+    },
+    {
+      "symbol": "CLUSDT",
+      "price": "77.5700",
+      "time": 1797259161450
+    },
+    {
+      "symbol": "SNDKUSDT",
+      "price": "92.81000",
+      "time": 1797259161450
+    },
+    {
+      "symbol": "1000PEPEUSDT",
+      "price": "0.0035907",
+      "time": 1797259159450
+    },
+    {
+      "symbol": "SKHYNIXUSD1",
+      "price": "942.2000",
+      "time": 1796643667000
+    },
+    {
+      "symbol": "BTCUSDT",
+      "price": "46931.80",
+      "time": 1797259162450
+    },
+    {
+      "symbol": "FETUSDT",
+      "price": "0.086400",
+      "time": 1797259153450
+    },
+    {
+      "symbol": "CLUSD1",
+      "price": "77.6000",
+      "time": 1797259162450
+    },
+    {
+      "symbol": "QTSISFPUSDT",
+      "price": "100.000",
+      "time": 1797236164908
+    },
+    {
+      "symbol": "TESTNETUSDT",
+      "price": "55.4800",
+      "time": 1796903916508
+    },
+    {
+      "symbol": "SUIUSDT",
+      "price": "0.579700",
+      "time": 1797259160450
+    },
+    {
+      "symbol": "HIDDENOIUSDT",
+      "price": "0.010200",
+      "time": 1796921880650
+    },
+    {
+      "symbol": "METAUSD1",
+      "price": "690.02000",
+      "time": 1797259159450
+    },
+    {
+      "symbol": "牛来USDT",
+      "price": "0.0329200",
+      "time": 1797259160450
+    },
+    {
+      "symbol": "QTSPUNTUSDT",
+      "price": "100.000",
+      "time": 1797236164914
+    },
+    {
+      "symbol": "TESTPERP1USDT",
+      "price": "15.0000",
+      "time": 1796978128850
+    },
+    {
+      "symbol": "XAUUSD1",
+      "price": "3692.2700",
+      "time": 1797259162450
+    },
+    {
+      "symbol": "MUUSD1",
+      "price": "795.42000",
+      "time": 1797259162450
+    },
+    {
+      "symbol": "AVAXUSDT",
+      "price": "5.7400",
+      "time": 1797259161450
+    },
+    {
+      "symbol": "ADLTESTUSDT",
+      "price": "8.0000",
+      "time": 1797221459403
+    },
+    {
+      "symbol": "XAGUSD1",
+      "price": "42.6000",
+      "time": 1797259162450
+    },
+    {
+      "symbol": "SKHYNIXUSDT",
+      "price": "927.2100",
+      "time": 1797259161450
+    },
+    {
+      "symbol": "CASHCATUSDT",
+      "price": "0.0494100",
+      "time": 1797259162450
+    },
+    {
+      "symbol": "OICAP1USDT",
+      "price": "90.4500",
+      "time": 1796957852050
+    },
+    {
+      "symbol": "NEARUSDT",
+      "price": "2.4850",
+      "time": 1797259162450
+    },
+    {
+      "symbol": "KARAUSDT",
+      "price": "0.02458",
+      "time": 1796903916514
+    },
+    {
+      "symbol": "XRPUSDT",
+      "price": "0.7752",
+      "time": 1797259162450
+    },
+    {
+      "symbol": "ADAUSDT",
+      "price": "0.13230",
+      "time": 1796903916335
+    },
+    {
+      "symbol": "XAGUSDT",
+      "price": "42.6100",
+      "time": 1797259162450
+    },
+    {
+      "symbol": "SOXLUSD1",
+      "price": "35.34000",
+      "time": 1797259162450
+    },
+    {
+      "symbol": "OICAP2USDT",
+      "price": "15.0000",
+      "time": 1796914848950
+    },
+    {
+      "symbol": "BULLAUSDT",
+      "price": "0.0060820",
+      "time": 1797259160450
+    },
+    {
+      "symbol": "SNDKUSD1",
+      "price": "89.32000",
+      "time": 1796822380271
+    },
+    {
+      "symbol": "TESTPERPUSDT",
+      "price": "1021.0800",
+      "time": 1797257278700
+    }
+  ]
+}

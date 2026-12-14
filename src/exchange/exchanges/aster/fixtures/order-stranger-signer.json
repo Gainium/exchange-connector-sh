@@ -1,0 +1,13 @@
+{
+  "method": "POST",
+  "path": "/fapi/v3/order",
+  "status": 400,
+  "ms": 272,
+  "headers": {
+    "x-mbx-used-weight-1m": "0"
+  },
+  "body": {
+    "code": -1000,
+    "msg": "No agent found"
+  }
+}

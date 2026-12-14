@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.33.0] - 2026-12-14
+
+### Added
+
+- Aster perpetuals (`asterUsdm`): agent-wallet (EIP-712) signing, balances, positions, orders, leverage, margin and hedge mode, candles, prices and fees, with optional builder fee parameters
+- Aster spot (`aster`): same agent-wallet signing and nonce source as perpetuals, spot balances, orders, fees, candles and prices, outcome markets left out of exchange info, optional builder fee parameters, and a spot-permission check on verify, a MARKET order read back until filled (spot answers it unfilled), and refusals mapped from live answers (min order value as a notional refusal, builder fee above the approved cap as builder not approved)
+
 ## [1.32.3] - 2026-12-14
 
 ### Fixed

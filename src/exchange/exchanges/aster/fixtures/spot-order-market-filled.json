@@ -1,0 +1,25 @@
+{
+  "method": "GET",
+  "path": "/api/v3/order",
+  "status": 200,
+  "body": {
+    "orderId": 1671440892,
+    "symbol": "ASTERUSDT",
+    "status": "FILLED",
+    "clientOrderId": "gmxnrfyuj1h4x",
+    "price": "0",
+    "avgPrice": "0.3838800",
+    "origQty": "16.94",
+    "executedQty": "16.94",
+    "cumQuote": "6.50292720",
+    "timeInForce": "GTC",
+    "type": "MARKET",
+    "side": "BUY",
+    "stopPrice": "0",
+    "origType": "MARKET",
+    "time": 1797282244224,
+    "updateTime": 1797282244249,
+    "orderListId": -1
+  },
+  "note": "the same MARKET order read back 1 s later"
+}

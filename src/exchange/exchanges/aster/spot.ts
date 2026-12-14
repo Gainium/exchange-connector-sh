@@ -10,6 +10,7 @@ import {
   OrderTypes,
   OrderTypeT,
   PositionSide,
+  StatusEnum,
 } from '../../types'
 import { AsterClient, AsterParams, isAsterDemo } from './asterClient'
 import AsterExchange, {
@@ -18,6 +19,7 @@ import AsterExchange, {
   isAsciiSymbol,
 } from './index'
 import { asterSpotLimit } from './limit'
+import { sleep } from '../../../utils/sleepUtils'
 
 /**
  * Builder fee we attach to a free user's SPOT orders on mainnet, as a
@@ -36,6 +38,16 @@ export const ASTER_SPOT_TESTNET_BUILDER_FEE = 0.0001
 /** The spot builder fee for the environment (same switch as the hosts). */
 export const asterSpotBuilderFee = (demo = isAsterDemo()) =>
   demo ? ASTER_SPOT_TESTNET_BUILDER_FEE : ASTER_SPOT_BUILDER_FEE
+
+/**
+ * A spot MARKET order answers `NEW` with nothing executed and fills a few ms
+ * later (testnet, live): unlike perps, the placement answer is not the fill.
+ * The order is read back up to this many times, this far apart, before the
+ * `NEW` answer is handed on (the user stream and the order poll then settle
+ * it as for any resting order).
+ */
+export const ASTER_SPOT_MARKET_SETTLE_READS = 4
+export const ASTER_SPOT_MARKET_SETTLE_MS = 250
 
 export const ASTER_SPOT_PATHS: AsterApiPaths = {
   exchangeInfo: '/api/v3/exchangeInfo',
@@ -205,11 +217,50 @@ class AsterSpotExchange extends AsterExchange implements Exchange {
     marginType?: MarginType
     leverage?: number
   }): Promise<BaseReturn<CommonOrder>> {
-    return this.placeOrder(
+    const placed = await this.placeOrder(
       this.orderParams(order),
       order.symbol,
       order.newClientOrderId,
     )
+    if (
+      placed.status !== StatusEnum.ok ||
+      order.type !== 'MARKET' ||
+      !this.isWorking(placed.data.status)
+    ) {
+      return placed
+    }
+    return this.settleMarket(order.symbol, placed)
+  }
+
+  /** Pause between settle reads; tests set 0. */
+  marketSettleMs = ASTER_SPOT_MARKET_SETTLE_MS
+
+  private isWorking(status: string) {
+    return status === 'NEW' || status === 'PARTIALLY_FILLED'
+  }
+
+  /**
+   * Read a just-placed MARKET order back until it is no longer working
+   * (see {@link ASTER_SPOT_MARKET_SETTLE_READS}). The read carries the fill
+   * price and the fee from the order's trades. A failed read is not an
+   * error: the placement stands, and the order is reported as placed.
+   */
+  private async settleMarket(
+    symbol: string,
+    placed: BaseReturn<CommonOrder> & { status: StatusEnum.ok },
+  ): Promise<BaseReturn<CommonOrder>> {
+    let last: BaseReturn<CommonOrder> = placed
+    for (let i = 0; i < ASTER_SPOT_MARKET_SETTLE_READS; i++) {
+      await sleep(this.marketSettleMs)
+      const read = await this.getOrder({
+        symbol,
+        newClientOrderId: placed.data.clientOrderId,
+      })
+      if (read.status !== StatusEnum.ok) continue
+      last = read
+      if (!this.isWorking(read.data.status)) break
+    }
+    return last
   }
 
   /**

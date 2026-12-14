@@ -3,10 +3,9 @@ process.env.NODE_ENV = 'testing'
 /**
  * AsterSpotExchange against REAL Aster spot answers (L0). The fake transport
  * serves bodies captured from the live testnet spot API (`./fixtures/spot-*`,
- * wallet addresses replaced by placeholders). Two bodies are not captured
- * yet and come from Aster's published spot docs (`spot-doc-*`, marked as such
- * in the file): a placed order and a trade row. Spot builder refusal text is
- * the docs' wording too. Everything else is a live answer.
+ * wallet addresses replaced by placeholders): orders, trades and refusals
+ * included. The worded builder refusals without an own code ('Builder not
+ * found', 'Fee rate exceeds …') are the docs' wording; -5137 is live.
  *
  * Run: `npm test` (mocha). Offline.
  */
@@ -30,6 +29,7 @@ import AsterExchange, {
 import {
   ASTER_BUILDER_NOT_APPROVED_REASON,
   ASTER_DEPOSIT_FIRST_REASON,
+  ASTER_MIN_NOTIONAL_PREFIX,
   ASTER_SPOT_NOT_PERMITTED_REASON,
   describeAsterRefusal,
 } from './errors'
@@ -125,6 +125,7 @@ const makeSpot = (routes: Record<string, Route | Route[]>, code?: string) => {
   const fetchImpl = transport(routes, calls)
   ex.client.fetchImpl = fetchImpl
   ex.futuresClient.fetchImpl = fetchImpl
+  ex.marketSettleMs = 0
   return { ex, calls }
 }
 
@@ -144,7 +145,7 @@ const ORDER = {
   side: 'BUY' as const,
   quantity: 20,
   price: 0.6,
-  newClientOrderId: 'gtestspot0001',
+  newClientOrderId: 'gmxnrfpkqvpqj',
   type: 'LIMIT' as const,
 }
 
@@ -356,12 +357,12 @@ describe('aster spot: account and fees', () => {
 describe('aster spot: orders', () => {
   it('LIMIT: spot params in wire order; no perps-only params; builder only with a code', async () => {
     const { ex, calls } = makeSpot({
-      'POST /api/v3/order': fixture('spot-doc-order-new'),
+      'POST /api/v3/order': fixture('spot-order-limit-new'),
     })
     const res = await ex.openOrder({ ...ORDER, reduceOnly: true })
     assert.equal(res.status, StatusEnum.ok)
     assert.equal(res.data?.status, 'NEW')
-    assert.equal(res.data?.clientOrderId, 'gtestspot0001')
+    assert.equal(res.data?.clientOrderId, 'gmxnrfpkqvpqj')
     const keys = [...calls[0].query.keys()]
     assert.deepEqual(keys, [
       'symbol',
@@ -380,7 +381,7 @@ describe('aster spot: orders', () => {
 
   it('with a builder code: builder + feeRate 0.0007 before user/signer/nonce', async () => {
     const { ex, calls } = makeSpot(
-      { 'POST /api/v3/order': fixture('spot-doc-order-new') },
+      { 'POST /api/v3/order': fixture('spot-order-limit-new') },
       BUILDER,
     )
     await ex.openOrder(ORDER)
@@ -394,15 +395,75 @@ describe('aster spot: orders', () => {
 
   it('MARKET: base quantity, no price, no timeInForce', async () => {
     const { ex, calls } = makeSpot({
-      'POST /api/v3/order': fixture('spot-doc-order-new'),
+      'POST /api/v3/order': fixture('spot-order-market-new'),
+      'GET /api/v3/order': fixture('spot-order-market-filled'),
+      'GET /api/v3/userTrades': fixture('spot-userTrades'),
     })
-    await ex.openOrder({ ...ORDER, type: 'MARKET' })
+    await ex.openOrder({ ...ORDER, type: 'MARKET', quantity: 16.94 })
     const q = calls[0].query
     assert.equal(q.get('type'), 'MARKET')
-    assert.equal(q.get('quantity'), '20')
+    assert.equal(q.get('quantity'), '16.94')
     assert.equal(q.has('price'), false)
     assert.equal(q.has('timeInForce'), false)
     assert.equal(q.has('quoteOrderQty'), false)
+  })
+
+  it('MARKET answers NEW (live): the order is read back and handed on FILLED, with its fee', async () => {
+    const { ex, calls } = makeSpot({
+      'POST /api/v3/order': fixture('spot-order-market-new'),
+      'GET /api/v3/order': fixture('spot-order-market-filled'),
+      'GET /api/v3/userTrades': fixture('spot-userTrades'),
+    })
+    const res = await ex.openOrder({
+      ...ORDER,
+      type: 'MARKET',
+      quantity: 16.94,
+      newClientOrderId: 'gmxnrfyuj1h4x',
+    })
+    assert.equal(res.status, StatusEnum.ok)
+    assert.equal(res.data?.status, 'FILLED')
+    assert.equal(res.data?.executedQty, '16.94')
+    assert.equal(+`${res.data?.price}`, 0.38388)
+    assert.deepEqual(
+      calls.map((c) => `${c.method} ${c.path}`),
+      ['POST /api/v3/order', 'GET /api/v3/order', 'GET /api/v3/userTrades'],
+    )
+    assert.equal(calls[1].query.get('origClientOrderId'), 'gmxnrfyuj1h4x')
+    // the order's own trade only, fee in the asset charged
+    assert.equal(res.data?.fills?.length, 1)
+    assert.equal(res.data?.fills?.[0].commission, '0.01609300')
+    assert.equal(res.data?.fills?.[0].commissionAsset, 'ASTER')
+  })
+
+  it('MARKET still working after every read: the NEW answer is handed on, never read as a fill', async () => {
+    const { ex, calls } = makeSpot({
+      'POST /api/v3/order': fixture('spot-order-market-new'),
+      'GET /api/v3/order': fixture('spot-order-market-new'),
+    })
+    const res = await ex.openOrder({ ...ORDER, type: 'MARKET' })
+    assert.equal(res.status, StatusEnum.ok)
+    assert.equal(res.data?.status, 'NEW')
+    assert.equal(res.data?.executedQty, '0')
+    assert.equal(res.data?.fills, undefined)
+    assert.equal(calls.filter((c) => c.method === 'GET').length, 4)
+  })
+
+  it('MARKET read-back failing: the placement stands as placed (NEW)', async () => {
+    const { ex } = makeSpot({
+      'POST /api/v3/order': fixture('spot-order-market-new'),
+      'GET /api/v3/order': fixture('spot-refusal-unknown-order'),
+    })
+    const res = await ex.openOrder({ ...ORDER, type: 'MARKET' })
+    assert.equal(res.status, StatusEnum.ok)
+    assert.equal(res.data?.status, 'NEW')
+  })
+
+  it('LIMIT is not read back (NEW is its real state)', async () => {
+    const { ex, calls } = makeSpot({
+      'POST /api/v3/order': fixture('spot-order-limit-new'),
+    })
+    await ex.openOrder(ORDER)
+    assert.equal(calls.length, 1)
   })
 
   it('an agent without spot permission (-2015) → "cannot trade spot", carrying the auth-guard phrase', async () => {
@@ -428,38 +489,100 @@ describe('aster spot: orders', () => {
     assert.equal(calls[0].query.get('origClientOrderId'), 'gnope')
   })
 
-  it('a filled order carries the fee from its trades, in the asset charged (ASTER)', async () => {
-    const filled = fixture('spot-doc-order-new')
-    filled.body = {
-      ...(filled.body as object),
-      orderId: 123456790,
-      status: 'FILLED',
-      executedQty: '20',
-      cumQuote: '12',
-      avgPrice: '0.6',
-    }
+  it('a filled order read carries the fee from its trades, in the asset charged (ASTER)', async () => {
     const { ex, calls } = makeSpot({
-      'POST /api/v3/order': filled,
-      'GET /api/v3/userTrades': fixture('spot-doc-userTrades'),
+      'GET /api/v3/order': fixture('spot-order-market-filled'),
+      'GET /api/v3/userTrades': fixture('spot-userTrades'),
     })
-    const res = await ex.openOrder(ORDER)
+    const res = await ex.getOrder({
+      symbol: 'ASTERUSDT',
+      newClientOrderId: 'gmxnrfyuj1h4x',
+    })
     assert.equal(res.status, StatusEnum.ok)
     assert.equal(res.data?.status, 'FILLED')
     assert.equal(res.data?.fills?.[0].commissionAsset, 'ASTER')
     assert.equal(calls[1].path, '/api/v3/userTrades')
-    assert.equal(calls[1].query.get('orderId'), '123456790')
+    assert.equal(calls[1].query.get('orderId'), '1671440892')
   })
 
   it('cancel goes to the spot order path', async () => {
-    const cancelled = fixture('spot-doc-order-new')
-    cancelled.body = { ...(cancelled.body as object), status: 'CANCELED' }
-    const { ex, calls } = makeSpot({ 'DELETE /api/v3/order': cancelled })
+    const { ex, calls } = makeSpot({
+      'DELETE /api/v3/order': fixture('spot-order-cancel'),
+    })
     const res = await ex.cancelOrder({
       symbol: 'ASTERUSDT',
-      newClientOrderId: 'gtestspot0001',
+      newClientOrderId: 'gmxnrfpkqvpqj',
     })
     assert.equal(res.data?.status, 'CANCELED')
     assert.equal(calls[0].host.startsWith('sapi.'), true)
+  })
+
+  /** Live refusal → the reason the bot gets. */
+  const refused = async (name: string) => {
+    const { ex } = makeSpot({ 'POST /api/v3/order': fixture(name) })
+    const res = await ex.openOrder(ORDER)
+    assert.equal(res.status, StatusEnum.notok)
+    return `${res.reason}`
+  }
+
+  it('balance (-2018, live: over-balance buy and sell-more-than-held) → venue text, main-app reads "balance"', async () => {
+    for (const f of ['spot-refusal-balance', 'spot-refusal-balance-sell']) {
+      const r = await refused(f)
+      assert.equal(r, 'Balance is insufficient or potential overflow.')
+      assert.match(r.toLowerCase(), /balance/)
+    }
+  })
+
+  it('max order value (-5085) is an order-size refusal, never read as a balance one', async () => {
+    const r = await refused('spot-refusal-max-order-value')
+    assert.equal(r, 'Total order value should be less than 300000 USDT')
+    assert.doesNotMatch(r.toLowerCase(), /balance|notional/)
+  })
+
+  it('min order value (-5076) carries NOTIONAL (main-app min-notional path) and the venue text', async () => {
+    const r = await refused('spot-refusal-min-notional')
+    assert.ok(r.startsWith(ASTER_MIN_NOTIONAL_PREFIX))
+    assert.match(r, /NOTIONAL/)
+    assert.match(r, /Total order value should be more than 5 USDT/)
+    assert.doesNotMatch(r.toLowerCase(), /balance/)
+  })
+
+  it('precision (-1111), PERCENT_PRICE band (-5060), feeRate missing (-1130) pass through verbatim', async () => {
+    assert.equal(
+      await refused('spot-refusal-precision'),
+      'Precision is over the maximum defined for this asset / symbol.',
+    )
+    const band = await refused('spot-refusal-percent-price')
+    assert.match(band, /PERCENT_PRICE/)
+    assert.equal(
+      await refused('spot-refusal-builder-no-feerate'),
+      "Data sent for parameter 'feeRate' is not valid.",
+    )
+  })
+
+  it('client id (-4015, live): too long → venue text; valid length → looked up, then "duplicate"', async () => {
+    const long = makeSpot({
+      'POST /api/v3/order': fixture('spot-refusal-client-id'),
+    })
+    const r1 = await long.ex.openOrder({
+      ...ORDER,
+      newClientOrderId: 'g'.repeat(37),
+    })
+    assert.equal(r1.reason, 'Client order id is not valid.')
+    const taken = makeSpot({
+      'POST /api/v3/order': fixture('spot-refusal-client-id'),
+      'GET /api/v3/order': fixture('spot-refusal-unknown-order'),
+    })
+    const r2 = await taken.ex.openOrder(ORDER)
+    assert.equal(r2.status, StatusEnum.notok)
+    assert.match(`${r2.reason}`, /^Duplicate clientOrderId/)
+    assert.ok(taken.calls.some((c) => c.method === 'GET'))
+  })
+
+  it('fee above the approved cap (-5137, live) → builder not approved', async () => {
+    const r = await refused('spot-refusal-builder-fee-above-cap')
+    assert.ok(r.startsWith(ASTER_BUILDER_NOT_APPROVED_REASON))
+    assert.match(r, /maxFeeRate/)
   })
 })
 
@@ -484,16 +607,13 @@ describe('aster spot: refusal classes', () => {
     assert.equal(describeAsterRefusal(-2015, m, 401).reason, m)
   })
 
-  it('spot balance refusal passes through verbatim (main-app matches "balance")', () => {
-    const r = describeAsterRefusal(
-      -2018,
-      'Balance is insufficient.',
-      400,
-      undefined,
-      'spot',
-    )
-    assert.equal(r.reason, 'Balance is insufficient.')
-    assert.equal(r.retry, false)
+  it('-5137 is the builder class by code, on spot and perps', () => {
+    const m = 'Fee rate bigger than builder maxFeeRate config.'
+    for (const market of ['spot', 'futures'] as const) {
+      const r = describeAsterRefusal(-5137, m, 400, undefined, market)
+      assert.ok(r.reason.startsWith(ASTER_BUILDER_NOT_APPROVED_REASON))
+      assert.equal(r.retry, false)
+    }
   })
 
   it('Nonce used on spot is retried, as on perps', () => {

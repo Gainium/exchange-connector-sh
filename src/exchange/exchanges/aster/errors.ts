@@ -37,9 +37,16 @@
  * `-1000` is overloaded (F17): `Nonce used` is the same code and is RETRYABLE
  * (sign again, fresh nonce). Classified by message, never by code alone.
  *
- * Spot (`market = 'spot'`) speaks Binance SPOT codes and texts (`-2010`,
- * `-2013 Order does not exist.`, `-2018 Balance is insufficient.`), passed
- * through verbatim for the same reason. Two spot-only rewrites:
+ * Spot (`market = 'spot'`) speaks Binance SPOT codes and texts, passed
+ * through verbatim for the same reason. Seen live on testnet: `-2018 Balance
+ * is insufficient or potential overflow.`, `-1111 Precision is over the
+ * maximum …`, `-5060 The limit order price does not meet the PERCENT_PRICE
+ * filter limit.`, `-5085 Total order value should be less than 300000 USDT`
+ * (max order value: an order-size refusal, NOT a balance one; the venue
+ * checks it before the balance), `-2013 Order does not exist.`, `-1130` for
+ * a builder sent without `feeRate`. `-5137` (fee above the approved cap) is
+ * the builder class above; `-5076` (below the minimum value) gets the
+ * min-notional wording. Two spot-only rewrites:
  *
  * - `-2015 Invalid API-key, IP, or permissions for action` → the agent has
  *   no spot permission (`canSpotTrade:false`); reconnect.
@@ -84,6 +91,15 @@ export const ASTER_SPOT_NOT_PERMITTED_REASON =
  */
 const SPOT_BUILDER_REFUSAL =
   /builder not found|cannot found builder|fee rate exceeds|bigger than builder/i
+
+/**
+ * Spot's min-order-value refusal (`-5076 Total order value should be more
+ * than 5 USDT`) names no filter. main-app reads a min-notional refusal by the
+ * word NOTIONAL (Binance's filter name), so the reason carries it and keeps
+ * the venue's words in brackets.
+ */
+export const ASTER_MIN_NOTIONAL_PREFIX =
+  'Order value is below the MIN_NOTIONAL minimum'
 
 export const ASTER_DEPOSIT_FIRST_REASON =
   'Deposit to Aster first: Aster refuses trading and account calls until the main wallet has made a deposit (This function can only be used after deposit)'
@@ -177,9 +193,10 @@ export const describeAsterRefusal = (
     }
     return { reason: m, retry: false }
   }
-  // -5025 no approval for this builder; -5026 approval below our fee rate
-  // ("Fee rate bigger than builder maxFeeRate config."). Same remedy.
-  if (code === -5025 || code === -5026) {
+  // -5025 no approval for this builder; -5026 (futures) / -5137 (spot)
+  // approval below our fee rate ("Fee rate bigger than builder maxFeeRate
+  // config."). Same remedy.
+  if (code === -5025 || code === -5026 || code === -5137) {
     return {
       reason: `${ASTER_BUILDER_NOT_APPROVED_REASON} (${m})`,
       retry: false,
@@ -187,6 +204,10 @@ export const describeAsterRefusal = (
   }
   if (code === -5050) {
     return { reason: ASTER_DEPOSIT_FIRST_REASON, retry: false }
+  }
+  // Spot min order value ("Total order value should be more than 5 USDT").
+  if (code === -5076) {
+    return { reason: `${ASTER_MIN_NOTIONAL_PREFIX} (${m})`, retry: false }
   }
   if (code === -4168) {
     return { reason: ASTER_MULTI_ASSETS_ISOLATED_REASON, retry: false }

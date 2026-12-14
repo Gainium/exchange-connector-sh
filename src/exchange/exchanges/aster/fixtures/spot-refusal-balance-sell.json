@@ -1,0 +1,9 @@
+{
+  "method": "POST",
+  "path": "/api/v3/order",
+  "status": 400,
+  "body": {
+    "code": -2018,
+    "msg": "Balance is insufficient or potential overflow."
+  }
+}

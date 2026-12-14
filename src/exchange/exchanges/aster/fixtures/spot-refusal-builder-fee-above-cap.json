@@ -1,0 +1,10 @@
+{
+  "method": "POST",
+  "path": "/api/v3/order",
+  "status": 400,
+  "body": {
+    "code": -5137,
+    "msg": "Fee rate bigger than builder maxFeeRate config."
+  },
+  "note": "feeRate 0.0007 against a testnet approval capped at 0.0001"
+}

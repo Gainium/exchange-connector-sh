@@ -1,0 +1,9 @@
+{
+  "method": "POST",
+  "path": "/api/v3/order",
+  "status": 400,
+  "body": {
+    "code": -5076,
+    "msg": "Total order value should be more than 5 USDT"
+  }
+}

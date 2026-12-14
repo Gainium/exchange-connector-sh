@@ -1,0 +1,24 @@
+{
+  "method": "DELETE",
+  "path": "/api/v3/order",
+  "status": 200,
+  "body": {
+    "orderId": 1671440800,
+    "symbol": "ASTERUSDT",
+    "status": "CANCELED",
+    "clientOrderId": "gmxnrfpkqvpqj",
+    "price": "0.19181",
+    "avgPrice": "0.0000000",
+    "origQty": "62.56",
+    "executedQty": "0",
+    "cumQty": "0",
+    "cumQuote": "0",
+    "timeInForce": "GTC",
+    "type": "LIMIT",
+    "side": "BUY",
+    "stopPrice": "0",
+    "origType": "LIMIT",
+    "updateTime": 1797282235217,
+    "orderListId": -1
+  }
+}

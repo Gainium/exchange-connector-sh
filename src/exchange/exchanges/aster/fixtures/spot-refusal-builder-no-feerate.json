@@ -1,0 +1,9 @@
+{
+  "method": "POST",
+  "path": "/api/v3/order",
+  "status": 400,
+  "body": {
+    "code": -1130,
+    "msg": "Data sent for parameter 'feeRate' is not valid."
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "method": "POST",
+  "path": "/api/v3/order",
+  "status": 400,
+  "body": {
+    "code": -5060,
+    "msg": "The limit order price does not meet the PERCENT_PRICE filter limit."
+  }
+}

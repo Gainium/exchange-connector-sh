@@ -1,0 +1,72 @@
+{
+  "method": "GET",
+  "path": "/api/v3/userTrades",
+  "status": 200,
+  "body": [
+    {
+      "symbol": "ASTERUSDT",
+      "id": 37173532,
+      "orderId": 1671440889,
+      "side": "BUY",
+      "price": "0.38388",
+      "qty": "15.62",
+      "quoteQty": "5.99620000",
+      "commission": "0.01632290",
+      "commissionAsset": "ASTER",
+      "time": 1797282242777,
+      "counterpartyId": 4351,
+      "createUpdateId": null,
+      "buyer": true,
+      "maker": false
+    },
+    {
+      "symbol": "ASTERUSDT",
+      "id": 37173534,
+      "orderId": 1671440891,
+      "side": "BUY",
+      "price": "0.38388",
+      "qty": "15.62",
+      "quoteQty": "5.99620000",
+      "commission": "0.01483900",
+      "commissionAsset": "ASTER",
+      "time": 1797282243875,
+      "counterpartyId": 4351,
+      "createUpdateId": null,
+      "buyer": true,
+      "maker": false
+    },
+    {
+      "symbol": "ASTERUSDT",
+      "id": 37173535,
+      "orderId": 1671440892,
+      "side": "BUY",
+      "price": "0.38388",
+      "qty": "16.94",
+      "quoteQty": "6.50292000",
+      "commission": "0.01609300",
+      "commissionAsset": "ASTER",
+      "time": 1797282244224,
+      "counterpartyId": 4351,
+      "createUpdateId": null,
+      "buyer": true,
+      "maker": false
+    },
+    {
+      "symbol": "ASTERUSDT",
+      "id": 37173540,
+      "orderId": 1671440897,
+      "side": "SELL",
+      "price": "0.38371",
+      "qty": "248.13",
+      "quoteQty": "95.20996000",
+      "commission": "0.09520996",
+      "commissionAsset": "USDT",
+      "time": 1797282248229,
+      "counterpartyId": 4351,
+      "createUpdateId": null,
+      "buyer": false,
+      "maker": false
+    }
+  ],
+  "note": "buys on ASTERUSDT: commission charged in ASTER (the bought asset)"
+}

@@ -291,39 +291,45 @@ const mainSpot = async () => {
         assert(c.status === 'CANCELED', `cancel status ${c.status}`)
         return `orderId ${o.orderId}`
       })
-      await check('MARKET buy → fee from trades → MARKET sell', async () => {
-        id = cid()
-        const q = roundTo(7 / lastPrice, 2)
-        const b = ok(
-          await ex.openOrder({
-            symbol: SPOT_SYMBOL,
-            side: 'BUY',
-            quantity: q,
-            price: lastPrice,
-            newClientOrderId: id,
-            type: 'MARKET',
-          }),
-          'market buy',
-        )
-        assert(b.status === 'FILLED', `buy status ${b.status}`)
-        await sleep(1500)
-        const bal = ok(await ex.getBalance(), 'balance')
-        const held = bal.find((x) => x.asset === 'ASTER')?.free ?? 0
-        const sq = Math.floor(Math.min(held, q) * 100) / 100
-        const s = ok(
-          await ex.openOrder({
-            symbol: SPOT_SYMBOL,
-            side: 'SELL',
-            quantity: sq,
-            price: lastPrice,
-            newClientOrderId: cid(),
-            type: 'MARKET',
-          }),
-          'market sell',
-        )
-        assert(s.status === 'FILLED', `sell status ${s.status}`)
-        return `bought ${b.executedQty} fee ${b.fills?.[0]?.commission ?? '?'} ${b.fills?.[0]?.commissionAsset ?? ''}, sold ${s.executedQty}`
-      })
+      // Spot MARKET answers NEW; openOrder reads it back until filled.
+      await check(
+        'MARKET buy (NEW → read back FILLED) → fee from trades → MARKET sell',
+        async () => {
+          id = cid()
+          const q = roundTo(7 / lastPrice, 2)
+          const b = ok(
+            await ex.openOrder({
+              symbol: SPOT_SYMBOL,
+              side: 'BUY',
+              quantity: q,
+              price: lastPrice,
+              newClientOrderId: id,
+              type: 'MARKET',
+            }),
+            'market buy',
+          )
+          assert(b.status === 'FILLED', `buy status ${b.status}`)
+          assert(+b.executedQty > 0, 'buy read back without a fill')
+          assert(b.fills?.[0]?.commissionAsset, 'no fee asset on the buy')
+          await sleep(1500)
+          const bal = ok(await ex.getBalance(), 'balance')
+          const held = bal.find((x) => x.asset === 'ASTER')?.free ?? 0
+          const sq = Math.floor(Math.min(held, q) * 100) / 100
+          const s = ok(
+            await ex.openOrder({
+              symbol: SPOT_SYMBOL,
+              side: 'SELL',
+              quantity: sq,
+              price: lastPrice,
+              newClientOrderId: cid(),
+              type: 'MARKET',
+            }),
+            'market sell',
+          )
+          assert(s.status === 'FILLED', `sell status ${s.status}`)
+          return `bought ${b.executedQty} fee ${b.fills?.[0]?.commission ?? '?'} ${b.fills?.[0]?.commissionAsset ?? ''}, sold ${s.executedQty}`
+        },
+      )
       await check('account fills attributed to our client ids', async () => {
         const f = ok(
           await ex.getAccountFills(Date.now() + 1000, SPOT_SYMBOL),

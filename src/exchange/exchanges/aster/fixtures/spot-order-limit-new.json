@@ -1,16 +1,15 @@
 {
-  "source": "Aster spot docs, Place Spot Order with Builder (response example); not yet captured live",
   "method": "POST",
   "path": "/api/v3/order",
   "status": 200,
   "body": {
-    "orderId": 123456789,
+    "orderId": 1671440800,
     "symbol": "ASTERUSDT",
     "status": "NEW",
-    "clientOrderId": "gtestspot0001",
-    "price": "0.6",
-    "avgPrice": "0",
-    "origQty": "20",
+    "clientOrderId": "gmxnrfpkqvpqj",
+    "price": "0.19181",
+    "avgPrice": "0.0000000",
+    "origQty": "62.56",
     "executedQty": "0",
     "cumQty": "0",
     "cumQuote": "0",
@@ -19,7 +18,7 @@
     "side": "BUY",
     "stopPrice": "0",
     "origType": "LIMIT",
-    "updateTime": 1787000000123,
+    "updateTime": 1797282232921,
     "orderListId": -1
   }
 }

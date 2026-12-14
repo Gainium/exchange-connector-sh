@@ -1,0 +1,9 @@
+{
+  "method": "POST",
+  "path": "/api/v3/order",
+  "status": 400,
+  "body": {
+    "code": -1111,
+    "msg": "Precision is over the maximum defined for this asset / symbol."
+  }
+}

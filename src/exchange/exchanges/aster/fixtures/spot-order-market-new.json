@@ -1,0 +1,25 @@
+{
+  "method": "POST",
+  "path": "/api/v3/order",
+  "status": 200,
+  "body": {
+    "orderId": 1671440892,
+    "symbol": "ASTERUSDT",
+    "status": "NEW",
+    "clientOrderId": "gmxnrfyuj1h4x",
+    "price": "0",
+    "avgPrice": "0.0000000",
+    "origQty": "16.94",
+    "executedQty": "0",
+    "cumQty": "0",
+    "cumQuote": "0",
+    "timeInForce": "GTC",
+    "type": "MARKET",
+    "side": "BUY",
+    "stopPrice": "0",
+    "origType": "MARKET",
+    "updateTime": 1797282244224,
+    "orderListId": -1
+  },
+  "note": "MARKET answers NEW with nothing executed, also with newOrderRespType RESULT/FULL; fills ms later"
+}

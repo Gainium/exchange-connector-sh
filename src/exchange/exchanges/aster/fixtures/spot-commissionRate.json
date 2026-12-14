@@ -1,0 +1,13 @@
+{
+  "method": "GET",
+  "path": "/api/v3/commissionRate",
+  "status": 200,
+  "headers": {
+    "x-mbx-used-weight-1m": "64"
+  },
+  "body": {
+    "symbol": "ASTERUSDT",
+    "makerCommissionRate": "0.000400",
+    "takerCommissionRate": "0.001000"
+  }
+}

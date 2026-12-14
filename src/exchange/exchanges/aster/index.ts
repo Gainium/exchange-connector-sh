@@ -43,6 +43,7 @@ import { unknownPermissions } from '../../helpers/keyPermissions'
 import {
   AsterClient,
   AsterError,
+  AsterMarket,
   AsterParams,
   isAsterAddress,
   isAsterDemo,
@@ -52,7 +53,7 @@ import {
   ASTER_MAX_CLIENT_ID_LENGTH,
   describeAsterRefusal,
 } from './errors'
-import limitHelper from './limit'
+import limitHelper, { AsterLimiter } from './limit'
 
 /** Most bars one `/fapi/v3/klines` call serves (P0 measured, F12). */
 export const ASTER_CANDLE_PAGE_SIZE = 1500
@@ -110,6 +111,8 @@ export type AsterSymbol = {
   quoteAsset: string
   marginAsset?: string
   underlyingSubType?: string[]
+  /** Spot only: 0 = an ordinary pair, 1 = an outcome market. */
+  symbolType?: number
   filters: AsterFilter[]
 }
 
@@ -263,14 +266,44 @@ type ExchangeInfoCache = {
   demo: boolean
   data: AsterSymbol[]
 }
-let exchangeInfoCache: ExchangeInfoCache | null = null
-let exchangeInfoInflight: Promise<AsterSymbol[]> | null = null
+/** One cache per REST host (futures / spot). */
+const exchangeInfoCache = new Map<AsterMarket, ExchangeInfoCache>()
+const exchangeInfoInflight = new Map<AsterMarket, Promise<AsterSymbol[]>>()
 const EXCHANGE_INFO_TTL = 60_000
 
 /** Test hook. */
 export const resetAsterExchangeInfoCache = () => {
-  exchangeInfoCache = null
-  exchangeInfoInflight = null
+  exchangeInfoCache.clear()
+  exchangeInfoInflight.clear()
+}
+
+/** REST paths of one Aster leg. */
+export type AsterApiPaths = {
+  exchangeInfo: string
+  tickerPrice: string
+  bookTicker: string
+  klines: string
+  aggTrades: string
+  order: string
+  openOrders: string
+  allOpenOrders: string
+  userTrades: string
+  commissionRate: string
+  builder: string
+}
+
+export const ASTER_FUTURES_PATHS: AsterApiPaths = {
+  exchangeInfo: '/fapi/v3/exchangeInfo',
+  tickerPrice: '/fapi/v3/ticker/price',
+  bookTicker: '/fapi/v3/ticker/bookTicker',
+  klines: '/fapi/v3/klines',
+  aggTrades: '/fapi/v3/aggTrades',
+  order: '/fapi/v3/order',
+  openOrders: '/fapi/v3/openOrders',
+  allOpenOrders: '/fapi/v3/allOpenOrders',
+  userTrades: '/fapi/v3/userTrades',
+  commissionRate: '/fapi/v3/commissionRate',
+  builder: '/fapi/v3/builder',
 }
 
 class AsterExchange extends AbstractExchange implements Exchange {
@@ -282,6 +315,12 @@ class AsterExchange extends AbstractExchange implements Exchange {
   /** Our builder address (main-app sends it as the broker code). */
   protected code?: string
   private retry = 10
+  /** Which REST host this leg talks to. */
+  protected market: AsterMarket = 'futures'
+  /** REST paths of this leg. */
+  protected api: AsterApiPaths = ASTER_FUTURES_PATHS
+  /** The rate limiter of this leg's host. */
+  protected limiter: AsterLimiter = limitHelper
 
   /**
    * Same positional tail as every adapter (key, secret, passphrase,
@@ -322,7 +361,17 @@ class AsterExchange extends AbstractExchange implements Exchange {
   }
 
   getUsage() {
-    return limitHelper.getUsage()
+    return this.limiter.getUsage()
+  }
+
+  /** Whether the shared (non-futures-only) methods serve this instance. */
+  protected get supported() {
+    return !!this.futures
+  }
+
+  /** The client that reaches the agent list (`/fapi/v3/agent`). */
+  protected get agentClient(): AsterClient {
+    return this.client
   }
 
   /** Called after every limiter decision; the connector wrapper publishes. */
@@ -332,7 +381,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
 
   override returnGood<T>(
     timeProfile: TimeProfile,
-    usage = limitHelper.getUsage(),
+    usage = this.limiter.getUsage(),
   ) {
     return (r: T) => ({
       status: StatusEnum.ok as StatusEnum.ok,
@@ -343,7 +392,10 @@ class AsterExchange extends AbstractExchange implements Exchange {
     })
   }
 
-  override returnBad(timeProfile: TimeProfile, usage = limitHelper.getUsage()) {
+  override returnBad(
+    timeProfile: TimeProfile,
+    usage = this.limiter.getUsage(),
+  ) {
     return (e: Error) => ({
       status: StatusEnum.notok as StatusEnum.notok,
       reason: e?.message ?? `${e}`,
@@ -361,7 +413,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
   ): Promise<TimeProfile> {
     timeProfile = this.startProfilerTime(timeProfile, 'queue')
     for (;;) {
-      const wait = limitHelper.reserve(weight, orders)
+      const wait = this.limiter.reserve(weight, orders)
       this.onUsage()
       if (wait <= 0) break
       Logger.warn(
@@ -372,13 +424,13 @@ class AsterExchange extends AbstractExchange implements Exchange {
     return this.endProfilerTime(timeProfile, 'queue')
   }
 
-  private notSupported<T>() {
+  protected notSupported<T>() {
     return this.returnBad(this.getEmptyTimeProfile())(
       new Error('Method not supported'),
     ) as BaseReturn<T>
   }
 
-  private errorFutures<T>(timeProfile = this.getEmptyTimeProfile()) {
+  protected errorFutures<T>(timeProfile = this.getEmptyTimeProfile()) {
     return this.returnBad(timeProfile)(
       new Error('Aster: only USDⓈ-M perpetuals are supported'),
     ) as BaseReturn<T>
@@ -395,10 +447,11 @@ class AsterExchange extends AbstractExchange implements Exchange {
       err.venueMessage,
       err.httpStatus,
       err.retryAfterMs,
+      this.market,
     )
     if (refusal.backoffMs) {
       // Rate-limited or banned: the whole process backs off, not this call.
-      limitHelper.penalize(refusal.backoffMs)
+      this.limiter.penalize(refusal.backoffMs)
       this.onUsage()
     }
     return { err, refusal }
@@ -458,42 +511,55 @@ class AsterExchange extends AbstractExchange implements Exchange {
 
   private async fetchExchangeInfo(): Promise<AsterSymbol[]> {
     const now = Date.now()
+    const market = this.market
+    const cached = exchangeInfoCache.get(market)
     if (
-      exchangeInfoCache &&
-      exchangeInfoCache.demo === this.demo &&
-      now - exchangeInfoCache.at < EXCHANGE_INFO_TTL
+      cached &&
+      cached.demo === this.demo &&
+      now - cached.at < EXCHANGE_INFO_TTL
     ) {
-      return exchangeInfoCache.data
+      return cached.data
     }
-    if (!exchangeInfoInflight) {
-      exchangeInfoInflight = this.client
-        .publicRequest<{ symbols: AsterSymbol[] }>('/fapi/v3/exchangeInfo')
+    let inflight = exchangeInfoInflight.get(market)
+    if (!inflight) {
+      inflight = this.client
+        .publicRequest<{ symbols: AsterSymbol[] }>(this.api.exchangeInfo)
         .then((r) => {
-          exchangeInfoCache = {
+          const entry = {
             at: Date.now(),
             demo: this.demo,
             data: r.data?.symbols ?? [],
           }
-          return exchangeInfoCache.data
+          exchangeInfoCache.set(market, entry)
+          return entry.data
         })
         .finally(() => {
-          exchangeInfoInflight = null
+          exchangeInfoInflight.delete(market)
         })
+      exchangeInfoInflight.set(market, inflight)
     }
-    return exchangeInfoInflight
+    return inflight
+  }
+
+  /** Is this exchange-info row one we list? */
+  protected isListed(s: AsterSymbol): boolean {
+    return s.status === 'TRADING' && isAsciiSymbol(s.symbol)
+  }
+
+  /** Is a bare symbol name (a price row) one we list? */
+  protected isListedName(symbol: string): boolean {
+    return isAsciiSymbol(symbol)
   }
 
   /** Tradeable, ASCII-named symbols only (see {@link isAsciiSymbol}). */
   private async listedSymbols(): Promise<AsterSymbol[]> {
-    return (await this.fetchExchangeInfo()).filter(
-      (s) => s.status === 'TRADING' && isAsciiSymbol(s.symbol),
-    )
+    return (await this.fetchExchangeInfo()).filter((s) => this.isListed(s))
   }
 
   async getAllExchangeInfo(): Promise<
     BaseReturn<(ExchangeInfo & { pair: string })[]>
   > {
-    if (!this.futures) return this.errorFutures()
+    if (!this.supported) return this.errorFutures()
     return this.run('getAllExchangeInfo', 1, 0, async () =>
       (await this.listedSymbols()).map((s) =>
         asterSymbolToInfo(s, (t) => this.getPricePrecision(t)),
@@ -502,7 +568,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
   }
 
   async getExchangeInfo(symbol: string): Promise<BaseReturn<ExchangeInfo>> {
-    if (!this.futures) return this.errorFutures()
+    if (!this.supported) return this.errorFutures()
     return this.run('getExchangeInfo', 1, 0, async () => {
       const s = (await this.listedSymbols()).find((x) => x.symbol === symbol)
       if (!s) {
@@ -518,7 +584,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
   async latestPrice(symbol: string): Promise<BaseReturn<number>> {
     return this.run('latestPrice', 1, 0, async () => {
       const r = await this.client.publicRequest<{ price: string }>(
-        '/fapi/v3/ticker/price',
+        this.api.tickerPrice,
         { symbol },
       )
       return parseFloat(r.data.price)
@@ -529,9 +595,9 @@ class AsterExchange extends AbstractExchange implements Exchange {
     return this.run('getAllPrices', 2, 0, async () => {
       const r = await this.client.publicRequest<
         { symbol: string; price: string }[]
-      >('/fapi/v3/ticker/price')
+      >(this.api.tickerPrice)
       return (r.data ?? [])
-        .filter((p) => isAsciiSymbol(p.symbol))
+        .filter((p) => this.isListedName(p.symbol))
         .map((p) => ({ pair: p.symbol, price: parseFloat(p.price) }))
     })
   }
@@ -541,7 +607,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
       const r = await this.client.publicRequest<{
         bidPrice: string
         askPrice: string
-      }>('/fapi/v3/ticker/bookTicker', { symbol })
+      }>(this.api.bookTicker, { symbol })
       const t = toBookTicker(r.data?.bidPrice, r.data?.askPrice)
       if (!t) throw new AsterError(noBookTicker(symbol).message, -1, 400)
       return t
@@ -587,7 +653,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
               this.getEmptyTimeProfile(),
             )
             const r = await this.client.publicRequest<unknown[][]>(
-              '/fapi/v3/klines',
+              this.api.klines,
               { symbol, interval, startTime: start, endTime: end, limit },
             )
             return toCandles(r.data)
@@ -597,10 +663,13 @@ class AsterExchange extends AbstractExchange implements Exchange {
     }
     const limit = Math.min(count || 1000, ASTER_CANDLE_PAGE_SIZE)
     return this.run('getCandles', klineWeight(limit), 0, async () => {
-      const r = await this.client.publicRequest<unknown[][]>(
-        '/fapi/v3/klines',
-        { symbol, interval, startTime: fromMs, endTime: toMs, limit },
-      )
+      const r = await this.client.publicRequest<unknown[][]>(this.api.klines, {
+        symbol,
+        interval,
+        startTime: fromMs,
+        endTime: toMs,
+        limit,
+      })
       return toCandles(r.data)
     })
   }
@@ -614,7 +683,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
     return this.run('getTrades', 20, 0, async () => {
       const r = await this.client.publicRequest<
         { a: number; p: string; q: string; f: number; l: number; T: number }[]
-      >('/fapi/v3/aggTrades', {
+      >(this.api.aggTrades, {
         symbol,
         fromId,
         startTime,
@@ -754,12 +823,12 @@ class AsterExchange extends AbstractExchange implements Exchange {
   }
 
   async getUserFees(symbol: string): Promise<BaseReturn<UserFee>> {
-    if (!this.futures) return this.errorFutures()
+    if (!this.supported) return this.errorFutures()
     return this.run('getUserFees', 20, 0, async () => {
       const r = await this.client.signedRequest<{
         makerCommissionRate: string
         takerCommissionRate: string
-      }>('GET', '/fapi/v3/commissionRate', { symbol })
+      }>('GET', this.api.commissionRate, { symbol })
       const add = this.builderFee
       return {
         maker: +r.data.makerCommissionRate + add,
@@ -770,7 +839,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
   }
 
   async getAllUserFees(): Promise<BaseReturn<(UserFee & { pair: string })[]>> {
-    if (!this.futures) return this.errorFutures()
+    if (!this.supported) return this.errorFutures()
     const pairs = await this.getAllExchangeInfo()
     if (pairs.status === StatusEnum.notok) return pairs
     if (pairs.data.length === 0) {
@@ -794,9 +863,14 @@ class AsterExchange extends AbstractExchange implements Exchange {
     )
   }
 
+  /** The builder fee rate of this leg (futures: 0.045 %). */
+  protected get builderFeeRate(): number {
+    return AsterExchange.FUTURES_BUILDER_FEE
+  }
+
   /** The builder fee our orders carry, 0 when this connection sends none. */
   get builderFee() {
-    return this.code ? AsterExchange.FUTURES_BUILDER_FEE : 0
+    return this.code ? this.builderFeeRate : 0
   }
 
   /** Builder params for an order: present iff `code` is set. */
@@ -804,9 +878,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
     return this.code
       ? {
           builder: this.code,
-          feeRate: this.convertNumberToString(
-            AsterExchange.FUTURES_BUILDER_FEE,
-          ),
+          feeRate: this.convertNumberToString(this.builderFeeRate),
         }
       : {}
   }
@@ -817,7 +889,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
     await this.checkLimits('userTrades', 5, 0, this.getEmptyTimeProfile())
     const r = await this.client.signedRequest<AsterTrade[]>(
       'GET',
-      '/fapi/v3/userTrades',
+      this.api.userTrades,
       { symbol, orderId },
     )
     return (r.data ?? []).filter((t) => `${t.orderId}` === `${orderId}`)
@@ -828,7 +900,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
    * has traded. Best effort: if the read fails the order is returned without
    * fee fields, and the caller keeps its estimate — never a 0.
    */
-  private async withFees(order: AsterOrder): Promise<CommonOrder> {
+  protected async withFees(order: AsterOrder): Promise<CommonOrder> {
     const common = asterConvertOrder(order)
     if (!(+order.executedQty > 0)) return common
     try {
@@ -893,8 +965,24 @@ class AsterExchange extends AbstractExchange implements Exchange {
     leverage?: number
   }): Promise<BaseReturn<CommonOrder>> {
     if (!this.futures) return this.errorFutures()
-    const params = this.orderParams(order)
-    const id = order.newClientOrderId
+    return this.placeOrder(
+      this.orderParams(order),
+      order.symbol,
+      order.newClientOrderId,
+    )
+  }
+
+  /**
+   * Send one placement (`params` already in wire order) with the safety rules
+   * every Aster leg shares: an ambiguous answer is looked up by client id
+   * before anything is re-sent, `-4015` for a valid-length id is resolved as
+   * a duplicate, and only refusals that never reached the book are retried.
+   */
+  protected async placeOrder(
+    params: AsterParams,
+    symbol: string,
+    id?: string,
+  ): Promise<BaseReturn<CommonOrder>> {
     const bad = (tp: TimeProfile, reason: string) =>
       this.returnBad(tp)(new Error(reason)) as BaseReturn<CommonOrder>
     let tp = this.getEmptyTimeProfile()
@@ -911,7 +999,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
       try {
         const r = await this.client.signedRequest<AsterOrder>(
           'POST',
-          '/fapi/v3/order',
+          this.api.order,
           params,
         )
         tp = this.endProfilerTime(tp, 'exchange')
@@ -929,7 +1017,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
           id &&
           id.length <= ASTER_MAX_CLIENT_ID_LENGTH
         ) {
-          const look = await this.lookUpPlacement(order.symbol, id, tp)
+          const look = await this.lookUpPlacement(symbol, id, tp)
           tp = look.tp
           if (look.order) {
             return this.returnGood<CommonOrder>(tp)(look.order)
@@ -946,7 +1034,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
             return bad(tp, `${this.exchangeProblems}${refusal.reason}`)
           }
           if (refusal.waitMs) await sleep(refusal.waitMs)
-          const look = await this.lookUpPlacement(order.symbol, id, tp)
+          const look = await this.lookUpPlacement(symbol, id, tp)
           tp = look.tp
           if (look.order) {
             return this.returnGood<CommonOrder>(tp)(look.order)
@@ -995,7 +1083,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
     try {
       const r = await this.client.signedRequest<AsterOrder>(
         'GET',
-        '/fapi/v3/order',
+        this.api.order,
         { symbol, origClientOrderId: id },
       )
       return { order: await this.withFees(r.data), tp }
@@ -1017,7 +1105,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
     sinceMs?: number,
     symbol?: string,
   ): Promise<BaseReturn<AccountFill[]>> {
-    if (!this.futures) return this.errorFutures()
+    if (!this.supported) return this.errorFutures()
     if (!symbol) {
       return this.returnGood<AccountFill[]>(this.getEmptyTimeProfile())([])
     }
@@ -1042,7 +1130,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
           (
             await this.client.signedRequest<AsterTrade[]>(
               'GET',
-              '/fapi/v3/userTrades',
+              this.api.userTrades,
               {
                 symbol,
                 limit,
@@ -1072,14 +1160,10 @@ class AsterExchange extends AbstractExchange implements Exchange {
         let o: AsterOrder | undefined
         try {
           o = (
-            await this.client.signedRequest<AsterOrder>(
-              'GET',
-              '/fapi/v3/order',
-              {
-                symbol,
-                orderId,
-              },
-            )
+            await this.client.signedRequest<AsterOrder>('GET', this.api.order, {
+              symbol,
+              orderId,
+            })
           ).data
         } catch (e) {
           if (e instanceof AsterError && e.code === -2013) break
@@ -1110,11 +1194,11 @@ class AsterExchange extends AbstractExchange implements Exchange {
     newClientOrderId: string
     since?: number
   }): Promise<BaseReturn<CommonOrder>> {
-    if (!this.futures) return this.errorFutures()
+    if (!this.supported) return this.errorFutures()
     return this.run('getOrder', 1, 0, async () => {
       const r = await this.client.signedRequest<AsterOrder>(
         'GET',
-        '/fapi/v3/order',
+        this.api.order,
         { symbol, origClientOrderId: newClientOrderId },
       )
       return this.withFees(r.data)
@@ -1128,11 +1212,11 @@ class AsterExchange extends AbstractExchange implements Exchange {
     symbol: string
     newClientOrderId?: string
   }): Promise<BaseReturn<CommonOrder>> {
-    if (!this.futures) return this.errorFutures()
+    if (!this.supported) return this.errorFutures()
     return this.run('cancelOrder', 1, 1, async () => {
       const r = await this.client.signedRequest<AsterOrder>(
         'DELETE',
-        '/fapi/v3/order',
+        this.api.order,
         { symbol, origClientOrderId: newClientOrderId },
       )
       return asterConvertOrder({ ...r.data, avgPrice: '' })
@@ -1143,11 +1227,11 @@ class AsterExchange extends AbstractExchange implements Exchange {
     symbol: string
     orderId: string
   }): Promise<BaseReturn<CommonOrder>> {
-    if (!this.futures) return this.errorFutures()
+    if (!this.supported) return this.errorFutures()
     return this.run('cancelOrderByOrderId', 1, 1, async () => {
       const r = await this.client.signedRequest<AsterOrder>(
         'DELETE',
-        '/fapi/v3/order',
+        this.api.order,
         // The id goes to the venue verbatim (a string), never through Number.
         { symbol: order.symbol, orderId: `${order.orderId}` },
       )
@@ -1158,7 +1242,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
   /** Cancel every open order on `symbol`. Not part of `Exchange`; tooling. */
   async cancelAllOpenOrders(symbol: string): Promise<BaseReturn<boolean>> {
     return this.run('cancelAllOpenOrders', 1, 1, async () => {
-      await this.client.signedRequest('DELETE', '/fapi/v3/allOpenOrders', {
+      await this.client.signedRequest('DELETE', this.api.allOpenOrders, {
         symbol,
       })
       return true
@@ -1177,7 +1261,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
     symbol: string,
     returnOrders?: boolean,
   ): Promise<BaseReturn<number> | BaseReturn<CommonOrder[]>> {
-    if (!this.futures) return this.errorFutures()
+    if (!this.supported) return this.errorFutures()
     return this.run<number | CommonOrder[]>(
       'getAllOpenOrders',
       symbol ? 1 : 40,
@@ -1185,7 +1269,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
       async () => {
         const r = await this.client.signedRequest<AsterOrder[]>(
           'GET',
-          '/fapi/v3/openOrders',
+          this.api.openOrders,
           symbol ? { symbol } : {},
         )
         const list = r.data ?? []
@@ -1293,8 +1377,8 @@ class AsterExchange extends AbstractExchange implements Exchange {
     return this.run('getAffiliate', 5, 0, async () => {
       const r = await this.client.signedRequest<
         { builderAddress: string; maxFeeRate: number | string }[]
-      >('GET', '/fapi/v3/builder')
-      return asterApprovalCoversFee(r.data, ours)
+      >('GET', this.api.builder)
+      return asterApprovalCoversFee(r.data, ours, this.builderFeeRate)
     })
   }
 
@@ -1318,7 +1402,7 @@ class AsterExchange extends AbstractExchange implements Exchange {
    */
   override async getAgents(): Promise<BaseReturn<ExchangeAgent[]>> {
     return this.run('getAgents', 5, 0, async () => {
-      const r = await this.client.signedRequest<Record<string, unknown>[]>(
+      const r = await this.agentClient.signedRequest<Record<string, unknown>[]>(
         'GET',
         '/fapi/v3/agent',
       )

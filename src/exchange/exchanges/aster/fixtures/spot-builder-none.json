@@ -1,0 +1,9 @@
+{
+  "method": "GET",
+  "path": "/api/v3/builder",
+  "status": 200,
+  "headers": {
+    "x-mbx-used-weight-1m": "10"
+  },
+  "body": []
+}

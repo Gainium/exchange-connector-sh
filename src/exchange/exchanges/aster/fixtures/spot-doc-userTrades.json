@@ -1,0 +1,24 @@
+{
+  "source": "Aster spot docs, Account trade history (response example, symbol/ids adapted); not yet captured live",
+  "method": "GET",
+  "path": "/api/v3/userTrades",
+  "status": 200,
+  "body": [
+    {
+      "symbol": "ASTERUSDT",
+      "id": 1002,
+      "orderId": 123456790,
+      "side": "BUY",
+      "price": "0.6",
+      "qty": "20",
+      "quoteQty": "12",
+      "commission": "0.01200000",
+      "commissionAsset": "ASTER",
+      "time": 1787000000200,
+      "counterpartyId": 19,
+      "createUpdateId": null,
+      "maker": false,
+      "buyer": true
+    }
+  ]
+}

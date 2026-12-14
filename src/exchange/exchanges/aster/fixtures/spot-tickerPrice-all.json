@@ -1,0 +1,45 @@
+{
+  "method": "GET",
+  "path": "/api/v3/ticker/price",
+  "status": 200,
+  "headers": {
+    "x-mbx-used-weight-1m": "102"
+  },
+  "body": [
+    {
+      "symbol": "ASTERUSDT",
+      "price": "0.38433",
+      "time": 1797277549465
+    },
+    {
+      "symbol": "ETHUSDT",
+      "price": "1447.88",
+      "time": 1797277550472
+    },
+    {
+      "symbol": "TESTSPOTUSDT",
+      "price": "1.00",
+      "time": 1796805213639
+    },
+    {
+      "symbol": "TEST1USDT",
+      "price": "89280.00",
+      "time": 1766037811009
+    },
+    {
+      "symbol": "ETH_UP_DOWN_5M_1779777660_NUSDT",
+      "price": "0.44270",
+      "time": 1779777908276
+    },
+    {
+      "symbol": "ETH_UP_DOWN_5M_1779885060_NUSDT",
+      "price": "0.42970",
+      "time": 1779885359069
+    },
+    {
+      "symbol": "EVENT4_AUSTRALIA_WIN_NUSDT",
+      "price": "0.97917",
+      "time": 1781059383675
+    }
+  ]
+}

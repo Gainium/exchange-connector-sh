@@ -1,0 +1,11 @@
+{
+  "method": "POST",
+  "path": "/api/v3/listenKey",
+  "status": 200,
+  "headers": {
+    "x-mbx-used-weight-1m": "65"
+  },
+  "body": {
+    "listenKey": "LISTENKEY_PLACEHOLDER_0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJ"
+  }
+}

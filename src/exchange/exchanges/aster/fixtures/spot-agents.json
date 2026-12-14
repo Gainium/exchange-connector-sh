@@ -1,0 +1,32 @@
+{
+  "method": "GET",
+  "path": "/fapi/v3/agent",
+  "status": 200,
+  "headers": {
+    "x-mbx-used-weight-1m": "0"
+  },
+  "body": [
+    {
+      "agentAddress": "0x000000000000000000000000000000a57e700010",
+      "agentName": "GainiumProbe",
+      "ipWhitelist": "",
+      "expired": 1802443100381,
+      "source": "API",
+      "canRead": true,
+      "canSpotTrade": false,
+      "canPerpTrade": true,
+      "canWithdraw": false
+    },
+    {
+      "agentAddress": "0x000000000000000000000000000000a57e700001",
+      "agentName": "GainiumSpotP0",
+      "ipWhitelist": "",
+      "expired": 1828381582860,
+      "source": "API",
+      "canRead": true,
+      "canSpotTrade": true,
+      "canPerpTrade": true,
+      "canWithdraw": false
+    }
+  ]
+}

@@ -1,0 +1,706 @@
+{
+  "method": "GET",
+  "path": "/api/v3/exchangeInfo",
+  "status": 200,
+  "headers": {
+    "x-mbx-used-weight-1m": "61"
+  },
+  "body": {
+    "timezone": "UTC",
+    "serverTime": 1797277504085,
+    "rateLimits": [
+      {
+        "rateLimitType": "REQUEST_WEIGHT",
+        "interval": "MINUTE",
+        "intervalNum": 1,
+        "limit": 6000
+      },
+      {
+        "rateLimitType": "ORDERS",
+        "interval": "MINUTE",
+        "intervalNum": 1,
+        "limit": 6000
+      },
+      {
+        "rateLimitType": "ORDERS",
+        "interval": "SECOND",
+        "intervalNum": 10,
+        "limit": 1000
+      }
+    ],
+    "exchangeFilters": [],
+    "assets": [
+      {
+        "asset": "EVENT4_SPAIN_WIN_Y"
+      },
+      {
+        "asset": "BTC_UP_DOWN_15M_1797318900_Y"
+      },
+      {
+        "asset": "EVENT4_CURACAO_WIN_Y"
+      }
+    ],
+    "symbols": [
+      {
+        "status": "TRADING",
+        "baseAsset": "ASTER",
+        "quoteAsset": "USDT",
+        "pricePrecision": 5,
+        "quantityPrecision": 2,
+        "baseAssetPrecision": 8,
+        "quotePrecision": 8,
+        "listingTime": 1765268606004,
+        "symbolType": 0,
+        "baseAssetAddress": null,
+        "filters": [
+          {
+            "minPrice": "0.00001",
+            "maxPrice": "1000",
+            "filterType": "PRICE_FILTER",
+            "tickSize": "0.00001"
+          },
+          {
+            "stepSize": "0.01",
+            "filterType": "LOT_SIZE",
+            "maxQty": "10000000",
+            "minQty": "0.01"
+          },
+          {
+            "stepSize": "0.01",
+            "filterType": "MARKET_LOT_SIZE",
+            "maxQty": "10000000",
+            "minQty": "0.01"
+          },
+          {
+            "limit": 200,
+            "filterType": "MAX_NUM_ORDERS"
+          },
+          {
+            "minNotional": "5",
+            "filterType": "MIN_NOTIONAL"
+          },
+          {
+            "maxNotional": "300000",
+            "filterType": "MAX_NOTIONAL"
+          },
+          {
+            "maxNotional": "300000",
+            "minNotional": "5",
+            "avgPriceMins": 5,
+            "applyMinToMarket": true,
+            "filterType": "NOTIONAL",
+            "applyMaxToMarket": true
+          },
+          {
+            "multiplierDown": "0.2",
+            "multiplierUp": "15",
+            "multiplierDecimal": "1",
+            "filterType": "PERCENT_PRICE"
+          },
+          {
+            "bidMultiplierUp": "15",
+            "askMultiplierUp": "15",
+            "bidMultiplierDown": "0.2",
+            "avgPriceMins": 5,
+            "multiplierDecimal": "1",
+            "filterType": "PERCENT_PRICE_BY_SIDE",
+            "askMultiplierDown": "0.2"
+          }
+        ],
+        "orderTypes": [
+          "LIMIT",
+          "MARKET",
+          "STOP",
+          "STOP_MARKET",
+          "TAKE_PROFIT",
+          "TAKE_PROFIT_MARKET"
+        ],
+        "timeInForce": [
+          "GTC",
+          "IOC",
+          "GTX",
+          "HIDDEN"
+        ],
+        "symbol": "ASTERUSDT",
+        "ocoAllowed": false
+      },
+      {
+        "status": "TRADING",
+        "baseAsset": "EVENT4_ALGERIA_WIN_Y",
+        "quoteAsset": "USDT",
+        "pricePrecision": 5,
+        "quantityPrecision": 2,
+        "baseAssetPrecision": 2,
+        "quotePrecision": 8,
+        "listingTime": 1780840486843,
+        "symbolType": 0,
+        "baseAssetAddress": null,
+        "filters": [
+          {
+            "minPrice": "0.00010",
+            "maxPrice": "0.99990",
+            "filterType": "PRICE_FILTER",
+            "tickSize": "0.00001"
+          },
+          {
+            "stepSize": "0.01",
+            "filterType": "LOT_SIZE",
+            "maxQty": "40000000",
+            "minQty": "1"
+          },
+          {
+            "stepSize": "0.01",
+            "filterType": "MARKET_LOT_SIZE",
+            "maxQty": "20000000",
+            "minQty": "1"
+          },
+          {
+            "limit": 200,
+            "filterType": "MAX_NUM_ORDERS"
+          },
+          {
+            "minNotional": "40",
+            "filterType": "MIN_NOTIONAL"
+          },
+          {
+            "maxNotional": "500000",
+            "filterType": "MAX_NOTIONAL"
+          },
+          {
+            "maxNotional": "500000",
+            "minNotional": "40",
+            "avgPriceMins": 5,
+            "applyMinToMarket": true,
+            "filterType": "NOTIONAL",
+            "applyMaxToMarket": true
+          },
+          {
+            "multiplierDown": "0.0001",
+            "multiplierUp": "10000",
+            "multiplierDecimal": "4",
+            "filterType": "PERCENT_PRICE"
+          },
+          {
+            "bidMultiplierUp": "10000",
+            "askMultiplierUp": "10000",
+            "bidMultiplierDown": "0.0001",
+            "avgPriceMins": 5,
+            "multiplierDecimal": "4",
+            "filterType": "PERCENT_PRICE_BY_SIDE",
+            "askMultiplierDown": "0.0001"
+          }
+        ],
+        "orderTypes": [
+          "LIMIT",
+          "MARKET",
+          "STOP",
+          "STOP_MARKET",
+          "TAKE_PROFIT",
+          "TAKE_PROFIT_MARKET"
+        ],
+        "timeInForce": [
+          "GTC",
+          "IOC",
+          "GTX",
+          "HIDDEN"
+        ],
+        "symbol": "EVENT4_ALGERIA_WIN_YUSDT",
+        "ocoAllowed": false
+      },
+      {
+        "status": "TRADING",
+        "baseAsset": "BTC",
+        "quoteAsset": "USDT",
+        "pricePrecision": 2,
+        "quantityPrecision": 5,
+        "baseAssetPrecision": 8,
+        "quotePrecision": 8,
+        "listingTime": 1783408257182,
+        "symbolType": 0,
+        "baseAssetAddress": null,
+        "filters": [
+          {
+            "minPrice": "0.01",
+            "maxPrice": "10000000",
+            "filterType": "PRICE_FILTER",
+            "tickSize": "0.01"
+          },
+          {
+            "stepSize": "0.00001",
+            "filterType": "LOT_SIZE",
+            "maxQty": "9000",
+            "minQty": "0.00001"
+          },
+          {
+            "stepSize": "0.00001",
+            "filterType": "MARKET_LOT_SIZE",
+            "maxQty": "9000",
+            "minQty": "0.00001"
+          },
+          {
+            "limit": 200,
+            "filterType": "MAX_NUM_ORDERS"
+          },
+          {
+            "minNotional": "5",
+            "filterType": "MIN_NOTIONAL"
+          },
+          {
+            "maxNotional": "9000000",
+            "filterType": "MAX_NOTIONAL"
+          },
+          {
+            "maxNotional": "9000000",
+            "minNotional": "5",
+            "avgPriceMins": 5,
+            "applyMinToMarket": true,
+            "filterType": "NOTIONAL",
+            "applyMaxToMarket": true
+          },
+          {
+            "multiplierDown": "0.2",
+            "multiplierUp": "5",
+            "multiplierDecimal": "1",
+            "filterType": "PERCENT_PRICE"
+          },
+          {
+            "bidMultiplierUp": "5",
+            "askMultiplierUp": "5",
+            "bidMultiplierDown": "0.2",
+            "avgPriceMins": 5,
+            "multiplierDecimal": "1",
+            "filterType": "PERCENT_PRICE_BY_SIDE",
+            "askMultiplierDown": "0.2"
+          }
+        ],
+        "orderTypes": [
+          "LIMIT",
+          "MARKET",
+          "STOP",
+          "STOP_MARKET",
+          "TAKE_PROFIT",
+          "TAKE_PROFIT_MARKET"
+        ],
+        "timeInForce": [
+          "GTC",
+          "IOC",
+          "GTX",
+          "HIDDEN"
+        ],
+        "symbol": "BTCUSDT",
+        "ocoAllowed": false
+      },
+      {
+        "status": "TRADING",
+        "baseAsset": "ETH",
+        "quoteAsset": "USDT",
+        "pricePrecision": 2,
+        "quantityPrecision": 4,
+        "baseAssetPrecision": 8,
+        "quotePrecision": 8,
+        "listingTime": 1783941596222,
+        "symbolType": 0,
+        "baseAssetAddress": null,
+        "filters": [
+          {
+            "minPrice": "0.01",
+            "maxPrice": "1000000",
+            "filterType": "PRICE_FILTER",
+            "tickSize": "0.01"
+          },
+          {
+            "stepSize": "0.0001",
+            "filterType": "LOT_SIZE",
+            "maxQty": "9000",
+            "minQty": "0.0001"
+          },
+          {
+            "stepSize": "0.0001",
+            "filterType": "MARKET_LOT_SIZE",
+            "maxQty": "9000",
+            "minQty": "0.0001"
+          },
+          {
+            "limit": 200,
+            "filterType": "MAX_NUM_ORDERS"
+          },
+          {
+            "minNotional": "5",
+            "filterType": "MIN_NOTIONAL"
+          },
+          {
+            "maxNotional": "9000000",
+            "filterType": "MAX_NOTIONAL"
+          },
+          {
+            "maxNotional": "9000000",
+            "minNotional": "5",
+            "avgPriceMins": 5,
+            "applyMinToMarket": true,
+            "filterType": "NOTIONAL",
+            "applyMaxToMarket": true
+          },
+          {
+            "multiplierDown": "0.2",
+            "multiplierUp": "5",
+            "multiplierDecimal": "1",
+            "filterType": "PERCENT_PRICE"
+          },
+          {
+            "bidMultiplierUp": "5",
+            "askMultiplierUp": "5",
+            "bidMultiplierDown": "0.2",
+            "avgPriceMins": 5,
+            "multiplierDecimal": "1",
+            "filterType": "PERCENT_PRICE_BY_SIDE",
+            "askMultiplierDown": "0.2"
+          }
+        ],
+        "orderTypes": [
+          "LIMIT",
+          "MARKET",
+          "STOP",
+          "STOP_MARKET",
+          "TAKE_PROFIT",
+          "TAKE_PROFIT_MARKET"
+        ],
+        "timeInForce": [
+          "GTC",
+          "IOC",
+          "GTX",
+          "HIDDEN"
+        ],
+        "symbol": "ETHUSDT",
+        "ocoAllowed": false
+      },
+      {
+        "status": "TRADING",
+        "baseAsset": "BTC_UP_DOWN_15M_1786374900_N",
+        "quoteAsset": "USDT",
+        "pricePrecision": 4,
+        "quantityPrecision": 2,
+        "baseAssetPrecision": 2,
+        "quotePrecision": 8,
+        "listingTime": 1786288440126,
+        "symbolType": 1,
+        "baseAssetAddress": null,
+        "filters": [
+          {
+            "minPrice": "0.0001",
+            "maxPrice": "0.9999",
+            "filterType": "PRICE_FILTER",
+            "tickSize": "0.0001"
+          },
+          {
+            "stepSize": "0.01",
+            "filterType": "LOT_SIZE",
+            "maxQty": "10000000",
+            "minQty": "0.01"
+          },
+          {
+            "stepSize": "0.01",
+            "filterType": "MARKET_LOT_SIZE",
+            "maxQty": "10000000",
+            "minQty": "0.01"
+          },
+          {
+            "limit": 200,
+            "filterType": "MAX_NUM_ORDERS"
+          },
+          {
+            "minNotional": "1",
+            "filterType": "MIN_NOTIONAL"
+          },
+          {
+            "maxNotional": "9000000",
+            "filterType": "MAX_NOTIONAL"
+          },
+          {
+            "maxNotional": "9000000",
+            "minNotional": "1",
+            "avgPriceMins": 5,
+            "applyMinToMarket": true,
+            "filterType": "NOTIONAL",
+            "applyMaxToMarket": true
+          },
+          {
+            "multiplierDown": "0.85",
+            "multiplierUp": "1.15",
+            "multiplierDecimal": "2",
+            "filterType": "PERCENT_PRICE"
+          },
+          {
+            "bidMultiplierUp": "1.15",
+            "askMultiplierUp": "1.15",
+            "bidMultiplierDown": "0.85",
+            "avgPriceMins": 5,
+            "multiplierDecimal": "2",
+            "filterType": "PERCENT_PRICE_BY_SIDE",
+            "askMultiplierDown": "0.85"
+          }
+        ],
+        "orderTypes": [
+          "LIMIT",
+          "MARKET",
+          "STOP",
+          "STOP_MARKET",
+          "TAKE_PROFIT",
+          "TAKE_PROFIT_MARKET"
+        ],
+        "timeInForce": [
+          "GTC",
+          "IOC",
+          "GTX",
+          "HIDDEN"
+        ],
+        "symbol": "BTC_UP_DOWN_15M_1786374900_NUSDT",
+        "ocoAllowed": false
+      },
+      {
+        "status": "TRADING",
+        "baseAsset": "ETH_UP_DOWN_5M_1794384960_Y",
+        "quoteAsset": "USDT",
+        "pricePrecision": 5,
+        "quantityPrecision": 2,
+        "baseAssetPrecision": 2,
+        "quotePrecision": 8,
+        "listingTime": 1794381300106,
+        "symbolType": 1,
+        "baseAssetAddress": null,
+        "filters": [
+          {
+            "minPrice": "0.00010",
+            "maxPrice": "0.99990",
+            "filterType": "PRICE_FILTER",
+            "tickSize": "0.00010"
+          },
+          {
+            "stepSize": "0.01",
+            "filterType": "LOT_SIZE",
+            "maxQty": "40000000",
+            "minQty": "1"
+          },
+          {
+            "stepSize": "0.01",
+            "filterType": "MARKET_LOT_SIZE",
+            "maxQty": "20000000",
+            "minQty": "1"
+          },
+          {
+            "limit": 200,
+            "filterType": "MAX_NUM_ORDERS"
+          },
+          {
+            "minNotional": "5",
+            "filterType": "MIN_NOTIONAL"
+          },
+          {
+            "maxNotional": "500000",
+            "filterType": "MAX_NOTIONAL"
+          },
+          {
+            "maxNotional": "500000",
+            "minNotional": "5",
+            "avgPriceMins": 5,
+            "applyMinToMarket": true,
+            "filterType": "NOTIONAL",
+            "applyMaxToMarket": true
+          },
+          {
+            "multiplierDown": "0.0001",
+            "multiplierUp": "10000",
+            "multiplierDecimal": "4",
+            "filterType": "PERCENT_PRICE"
+          },
+          {
+            "bidMultiplierUp": "10000",
+            "askMultiplierUp": "10000",
+            "bidMultiplierDown": "0.0001",
+            "avgPriceMins": 5,
+            "multiplierDecimal": "4",
+            "filterType": "PERCENT_PRICE_BY_SIDE",
+            "askMultiplierDown": "0.0001"
+          }
+        ],
+        "orderTypes": [
+          "LIMIT",
+          "MARKET",
+          "STOP",
+          "STOP_MARKET",
+          "TAKE_PROFIT",
+          "TAKE_PROFIT_MARKET"
+        ],
+        "timeInForce": [
+          "GTC",
+          "IOC",
+          "GTX",
+          "HIDDEN"
+        ],
+        "symbol": "ETH_UP_DOWN_5M_1794384960_YUSDT",
+        "ocoAllowed": false
+      },
+      {
+        "status": "TRADING",
+        "baseAsset": "EVENT4_COLOMBIA_WIN_Y",
+        "quoteAsset": "USDT",
+        "pricePrecision": 5,
+        "quantityPrecision": 2,
+        "baseAssetPrecision": 2,
+        "quotePrecision": 8,
+        "listingTime": 1780840486286,
+        "symbolType": 1,
+        "baseAssetAddress": null,
+        "filters": [
+          {
+            "minPrice": "0.00010",
+            "maxPrice": "0.99990",
+            "filterType": "PRICE_FILTER",
+            "tickSize": "0.00001"
+          },
+          {
+            "stepSize": "0.01",
+            "filterType": "LOT_SIZE",
+            "maxQty": "40000000",
+            "minQty": "1"
+          },
+          {
+            "stepSize": "0.01",
+            "filterType": "MARKET_LOT_SIZE",
+            "maxQty": "20000000",
+            "minQty": "1"
+          },
+          {
+            "limit": 200,
+            "filterType": "MAX_NUM_ORDERS"
+          },
+          {
+            "minNotional": "5",
+            "filterType": "MIN_NOTIONAL"
+          },
+          {
+            "maxNotional": "500000",
+            "filterType": "MAX_NOTIONAL"
+          },
+          {
+            "maxNotional": "500000",
+            "minNotional": "5",
+            "avgPriceMins": 5,
+            "applyMinToMarket": true,
+            "filterType": "NOTIONAL",
+            "applyMaxToMarket": true
+          },
+          {
+            "multiplierDown": "0.0001",
+            "multiplierUp": "10000",
+            "multiplierDecimal": "4",
+            "filterType": "PERCENT_PRICE"
+          },
+          {
+            "bidMultiplierUp": "10000",
+            "askMultiplierUp": "10000",
+            "bidMultiplierDown": "0.0001",
+            "avgPriceMins": 5,
+            "multiplierDecimal": "4",
+            "filterType": "PERCENT_PRICE_BY_SIDE",
+            "askMultiplierDown": "0.0001"
+          }
+        ],
+        "orderTypes": [
+          "LIMIT",
+          "MARKET",
+          "STOP",
+          "STOP_MARKET",
+          "TAKE_PROFIT",
+          "TAKE_PROFIT_MARKET"
+        ],
+        "timeInForce": [
+          "GTC",
+          "IOC",
+          "GTX",
+          "HIDDEN"
+        ],
+        "symbol": "EVENT4_COLOMBIA_WIN_YUSDT",
+        "ocoAllowed": false
+      },
+      {
+        "status": "PENDING_TRADING",
+        "baseAsset": "ETH_UP_DOWN_5M_1797281160_Y",
+        "quoteAsset": "USDT",
+        "pricePrecision": 5,
+        "quantityPrecision": 2,
+        "baseAssetPrecision": 2,
+        "quotePrecision": 8,
+        "listingTime": 1797277500097,
+        "symbolType": 1,
+        "baseAssetAddress": null,
+        "filters": [
+          {
+            "minPrice": "0.00010",
+            "maxPrice": "0.99990",
+            "filterType": "PRICE_FILTER",
+            "tickSize": "0.00010"
+          },
+          {
+            "stepSize": "0.01",
+            "filterType": "LOT_SIZE",
+            "maxQty": "40000000",
+            "minQty": "1"
+          },
+          {
+            "stepSize": "0.01",
+            "filterType": "MARKET_LOT_SIZE",
+            "maxQty": "20000000",
+            "minQty": "1"
+          },
+          {
+            "limit": 200,
+            "filterType": "MAX_NUM_ORDERS"
+          },
+          {
+            "minNotional": "5",
+            "filterType": "MIN_NOTIONAL"
+          },
+          {
+            "minNotional": "5",
+            "avgPriceMins": 5,
+            "applyMinToMarket": true,
+            "filterType": "NOTIONAL",
+            "applyMaxToMarket": true
+          },
+          {
+            "multiplierDown": "0.0001",
+            "multiplierUp": "10000",
+            "multiplierDecimal": "4",
+            "filterType": "PERCENT_PRICE"
+          },
+          {
+            "bidMultiplierUp": "10000",
+            "askMultiplierUp": "10000",
+            "bidMultiplierDown": "0.0001",
+            "avgPriceMins": 5,
+            "multiplierDecimal": "4",
+            "filterType": "PERCENT_PRICE_BY_SIDE",
+            "askMultiplierDown": "0.0001"
+          }
+        ],
+        "orderTypes": [
+          "LIMIT",
+          "MARKET",
+          "STOP",
+          "STOP_MARKET",
+          "TAKE_PROFIT",
+          "TAKE_PROFIT_MARKET"
+        ],
+        "timeInForce": [
+          "GTC",
+          "IOC",
+          "GTX",
+          "HIDDEN"
+        ],
+        "symbol": "ETH_UP_DOWN_5M_1797281160_YUSDT",
+        "ocoAllowed": false
+      }
+    ]
+  },
+  "note": "Testnet spot exchangeInfo 2026-12-14, trimmed to ordinary pairs + outcome markets (UP_DOWN, EVENT4 incl. one with symbolType 0, one PENDING_TRADING)"
+}

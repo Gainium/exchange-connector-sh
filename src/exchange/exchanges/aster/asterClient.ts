@@ -3,7 +3,9 @@ import * as secp from '@noble/secp256k1'
 import { getAsterNonce } from './nonce'
 
 /**
- * Minimal signing client for Aster futures v3 (`/fapi/v3/*`).
+ * Minimal signing client for Aster v3: futures (`/fapi/v3/*`) and spot
+ * (`/api/v3/*` on the spot host). Both legs use the same agent signature and
+ * the same nonce source, so one agent has ONE nonce floor across both.
  *
  * Aster has no HMAC keys. Every signed call is authorised by an AGENT wallet
  * (an "API wallet") that the user's main wallet approved once with
@@ -27,14 +29,29 @@ import { getAsterNonce } from './nonce'
 
 export const ASTER_MAINNET_HOST = 'https://fapi.asterdex.com'
 export const ASTER_TESTNET_HOST = 'https://fapi.asterdex-testnet.com'
+/** Spot REST (`/api/v3/*`). Same agent signature, same nonce rules. */
+export const ASTER_SPOT_MAINNET_HOST = 'https://sapi.asterdex.com'
+export const ASTER_SPOT_TESTNET_HOST = 'https://sapi.asterdex-testnet.com'
+
+/** Which Aster REST host a client talks to. */
+export type AsterMarket = 'futures' | 'spot'
 export const ASTER_MAINNET_CHAIN_ID = 1666
 export const ASTER_TESTNET_CHAIN_ID = 714
 
 /** Testnet iff `ASTERENV=demo`, mirroring Hyperliquid's `HYPERLIQUIDENV`. */
 export const isAsterDemo = () => process.env.ASTERENV === 'demo'
 
-export const asterHost = (demo = isAsterDemo()) =>
-  demo ? ASTER_TESTNET_HOST : ASTER_MAINNET_HOST
+export const asterHost = (
+  demo = isAsterDemo(),
+  market: AsterMarket = 'futures',
+) =>
+  market === 'spot'
+    ? demo
+      ? ASTER_SPOT_TESTNET_HOST
+      : ASTER_SPOT_MAINNET_HOST
+    : demo
+      ? ASTER_TESTNET_HOST
+      : ASTER_MAINNET_HOST
 
 export const asterChainId = (demo = isAsterDemo()) =>
   demo ? ASTER_TESTNET_CHAIN_ID : ASTER_MAINNET_CHAIN_ID
@@ -235,6 +252,8 @@ export type AsterClientOptions = {
   /** Agent private key. Never logged, never returned. */
   agentKey?: string
   demo?: boolean
+  /** `futures` (fapi, default) or `spot` (sapi). */
+  market?: AsterMarket
   /** Injection points for tests. */
   fetchImpl?: FetchLike
   nonce?: (signer: string) => Promise<number>
@@ -253,7 +272,7 @@ export class AsterClient {
 
   constructor(opts: AsterClientOptions = {}) {
     const demo = opts.demo ?? isAsterDemo()
-    this.host = asterHost(demo)
+    this.host = asterHost(demo, opts.market ?? 'futures')
     this.chainId = asterChainId(demo)
     this.user = `${opts.user ?? ''}`.trim()
     this.agentKey = normalizeAsterPrivateKey(opts.agentKey)

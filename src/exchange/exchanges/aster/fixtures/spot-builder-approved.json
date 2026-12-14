@@ -1,0 +1,16 @@
+{
+  "method": "GET",
+  "path": "/api/v3/builder",
+  "status": 200,
+  "headers": {
+    "x-mbx-used-weight-1m": "20"
+  },
+  "body": [
+    {
+      "userAddress": "0x000000000000000000000000000000a57e700002",
+      "builderAddress": "0x000000000000000000000000000000a57e700003",
+      "maxFeeRate": 0.0001,
+      "builderName": "Gainium"
+    }
+  ]
+}

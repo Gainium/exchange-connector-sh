@@ -1,0 +1,12 @@
+{
+  "method": "GET",
+  "path": "/api/v3/ticker/price",
+  "status": 400,
+  "headers": {
+    "x-mbx-used-weight-1m": "126"
+  },
+  "body": {
+    "code": -1121,
+    "msg": "Invalid symbol."
+  }
+}

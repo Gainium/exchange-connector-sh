@@ -1,0 +1,12 @@
+{
+  "method": "GET",
+  "path": "/api/v3/order",
+  "status": 400,
+  "headers": {
+    "x-mbx-used-weight-1m": "43"
+  },
+  "body": {
+    "code": -2013,
+    "msg": "Order does not exist."
+  }
+}

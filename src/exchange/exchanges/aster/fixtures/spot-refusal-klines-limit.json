@@ -1,0 +1,12 @@
+{
+  "method": "GET",
+  "path": "/api/v3/klines",
+  "status": 400,
+  "headers": {
+    "x-mbx-used-weight-1m": "86"
+  },
+  "body": {
+    "code": -1130,
+    "msg": "Data sent for parameter 'limit' is not valid."
+  }
+}

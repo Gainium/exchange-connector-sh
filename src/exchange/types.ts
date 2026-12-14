@@ -279,8 +279,8 @@ export enum ExchangeEnum {
   kraken = 'kraken',
   krakenUsdm = 'krakenUsdm',
   krakenCoinm = 'krakenCoinm',
-  // Aster perpetuals (USDⓈ-M style; USDT/USD1/USDC/U margined). Spot (`aster`)
-  // is reserved for v2 and deliberately not registered.
+  // Aster spot, and Aster perpetuals (USDⓈ-M style; USDT/USD1/USDC/U margined).
+  aster = 'aster',
   asterUsdm = 'asterUsdm',
 }
 

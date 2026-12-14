@@ -1,0 +1,16 @@
+{
+  "method": "GET",
+  "path": "/api/v3/ticker/bookTicker",
+  "status": 200,
+  "headers": {
+    "x-mbx-used-weight-1m": "97"
+  },
+  "body": {
+    "symbol": "BTCUSDT",
+    "bidPrice": "46817.78",
+    "bidQty": "163.41952",
+    "askPrice": "46818.24",
+    "askQty": "22.93997",
+    "time": 1797277549421
+  }
+}

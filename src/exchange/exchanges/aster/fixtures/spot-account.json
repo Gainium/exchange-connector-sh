@@ -1,0 +1,23 @@
+{
+  "method": "GET",
+  "path": "/api/v3/account",
+  "status": 200,
+  "headers": {
+    "x-mbx-used-weight-1m": "10"
+  },
+  "body": {
+    "feeTier": 0,
+    "canTrade": true,
+    "canDeposit": true,
+    "canWithdraw": true,
+    "canBurnAsset": false,
+    "updateTime": 1797260194047318300,
+    "balances": [
+      {
+        "asset": "USDT",
+        "free": "50",
+        "locked": "0"
+      }
+    ]
+  }
+}

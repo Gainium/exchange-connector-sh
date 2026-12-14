@@ -1,0 +1,12 @@
+{
+  "method": "POST",
+  "path": "/api/v3/order",
+  "status": 401,
+  "headers": {
+    "x-mbx-used-weight-1m": "11"
+  },
+  "body": {
+    "code": -2015,
+    "msg": "Invalid API-key, IP, or permissions for action"
+  }
+}

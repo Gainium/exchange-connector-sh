@@ -12,6 +12,7 @@ import OKX from '../exchanges/okx'
 import Coinbase from '../exchanges/coinbase'
 import Hyperliquid from '../exchanges/hyperliquid'
 import Aster from '../exchanges/aster'
+import AsterSpot from '../exchanges/aster/spot'
 import Kraken from '../exchanges/kraken'
 
 export const getPrices = (exchange: ExchangeEnum) => {
@@ -84,6 +85,9 @@ export const getPrices = (exchange: ExchangeEnum) => {
     case ExchangeEnum.krakenUsdm:
       const krakenUsdm = new Kraken(Futures.usdm, '', '')
       return krakenUsdm.getAllPrices()
+    case ExchangeEnum.aster:
+      const asterSpot = new AsterSpot(Futures.null, '', '')
+      return asterSpot.getAllPrices()
     case ExchangeEnum.asterUsdm:
       const asterUsdm = new Aster(Futures.usdm, '', '')
       return asterUsdm.getAllPrices()
@@ -281,6 +285,14 @@ export const getCandles = (
     case ExchangeEnum.krakenUsdm:
       const krakenUsdm = new Kraken(Futures.usdm, '', '')
       return krakenUsdm.getCandles(
+        params.symbol,
+        params.type as ExchangeIntervals,
+        params.startAt,
+        params.endAt,
+      )
+    case ExchangeEnum.aster:
+      const asterSpotCandles = new AsterSpot(Futures.null, '', '')
+      return asterSpotCandles.getCandles(
         params.symbol,
         params.type as ExchangeIntervals,
         params.startAt,

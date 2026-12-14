@@ -1,0 +1,13 @@
+{
+  "method": "GET",
+  "path": "/api/v3/ticker/price",
+  "status": 200,
+  "headers": {
+    "x-mbx-used-weight-1m": "100"
+  },
+  "body": {
+    "symbol": "BTCUSDT",
+    "price": "46818.24",
+    "time": 1797277548473
+  }
+}

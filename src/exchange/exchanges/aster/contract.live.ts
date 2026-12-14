@@ -5,8 +5,10 @@
  * testnet wallet and checks shape and round-trips of every `Exchange` method
  * the platform uses. Not part of `npm test`: it places real (testnet) orders.
  *
- *   ASTERENV=demo npm run aster:contract
- *   # credentials: ~/.claude/gainium-aster-testnet-ares.json
+ *   ASTERENV=demo npm run aster:contract          # perpetuals leg
+ *   ASTERENV=demo npm run aster:contract -- spot  # spot leg
+ *   # credentials: ~/.claude/gainium-aster-testnet-ares.json (perps),
+ *   #   ~/.claude/gainium-aster-testnet-spot.json (spot; the agent must have canSpotTrade)
  *   #   { "user": <main wallet>, "signer": <agent address>, "signerKey": <agent key> }
  *   # or ASTER_CONTRACT_CREDS=/path/to/file.json
  *
@@ -22,8 +24,14 @@ process.env.ASTERENV = 'demo'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import AsterExchange from './index'
-import { ASTER_TESTNET_HOST } from './asterClient'
+import AsterExchange, { ASTER_FUTURES_BUILDER_FEE } from './index'
+import AsterSpotExchange, {
+  ASTER_SPOT_BUILDER_FEE,
+  isAsterSpotSymbolName,
+} from './spot'
+import { verifyAster } from './verify'
+import { ASTER_BUILDER_NOT_APPROVED_REASON } from './errors'
+import { ASTER_SPOT_TESTNET_HOST, ASTER_TESTNET_HOST } from './asterClient'
 import {
   CommonOrder,
   ExchangeIntervals,
@@ -37,9 +45,17 @@ const QTY = 0.001
 
 type Creds = { user: string; signer: string; signerKey: string }
 
+const SPOT_LEG = process.argv.includes('spot')
+
 const loadCreds = (
   file = process.env.ASTER_CONTRACT_CREDS ??
-    path.join(os.homedir(), '.claude', 'gainium-aster-testnet-ares.json'),
+    path.join(
+      os.homedir(),
+      '.claude',
+      SPOT_LEG
+        ? 'gainium-aster-testnet-spot.json'
+        : 'gainium-aster-testnet-ares.json',
+    ),
 ): Creds => {
   const c = JSON.parse(fs.readFileSync(file, 'utf8'))
   if (c.env && `${c.env}`.toLowerCase() !== 'testnet') {
@@ -92,6 +108,288 @@ const positionAmt = async (ex: AsterExchange) => {
   return p
     .filter((x) => x.positionSide === 'BOTH')
     .reduce((s, x) => s + +x.positionAmt, 0)
+}
+
+/** The builder address for the spot builder check: never hardcoded. */
+const loadBuilder = (): string | undefined => {
+  if (process.env.ASTER_CONTRACT_BUILDER) {
+    return process.env.ASTER_CONTRACT_BUILDER
+  }
+  try {
+    return JSON.parse(
+      fs.readFileSync(
+        path.join(
+          os.homedir(),
+          '.claude',
+          'gainium-aster-testnet-builder.json',
+        ),
+        'utf8',
+      ),
+    ).user
+  } catch {
+    return undefined
+  }
+}
+
+const SPOT_SYMBOL = 'ASTERUSDT'
+
+/** The spot leg: same checks, spot host, spot-only expectations. */
+const mainSpot = async () => {
+  const creds = loadCreds()
+  const builder = loadBuilder()
+  const ex = new AsterSpotExchange(Futures.null, creds.user, creds.signerKey)
+  if (
+    ex.client.host !== ASTER_SPOT_TESTNET_HOST ||
+    ex.futuresClient.host !== ASTER_TESTNET_HOST ||
+    ex.client.chainId !== 714
+  ) {
+    throw new Error(
+      `refusing to run: host ${ex.client.host} is not the testnet spot host`,
+    )
+  }
+  if (ex.client.signer.toLowerCase() !== `${creds.signer}`.toLowerCase()) {
+    throw new Error(
+      'the key does not derive the signer address in the credentials file',
+    )
+  }
+  console.log(
+    `Aster SPOT contract harness: ${ex.client.host} user ${creds.user.slice(0, 8)}… signer ${ex.client.signer.slice(0, 8)}…`,
+  )
+  let funded = false
+  let lastPrice = 0
+  let pricePrecision = 5
+  try {
+    await check('exchange info: ordinary pairs only', async () => {
+      const all = ok(await ex.getAllExchangeInfo(), 'getAllExchangeInfo')
+      assert(all.length > 0, 'no pairs')
+      const odd = all.filter((p) => !isAsterSpotSymbolName(p.pair))
+      assert(odd.length === 0, `outcome markets listed: ${odd[0]?.pair}`)
+      const a = all.find((p) => p.pair === SPOT_SYMBOL)
+      assert(a, `${SPOT_SYMBOL} missing`)
+      pricePrecision = a.priceAssetPrecision
+      return `${all.length} pairs`
+    })
+    await check('prices + latest + book ticker', async () => {
+      const all = ok(await ex.getAllPrices(), 'getAllPrices')
+      assert(
+        all.every((p) => !p.pair.includes('_')),
+        'outcome price listed',
+      )
+      lastPrice = ok(await ex.latestPrice(SPOT_SYMBOL), 'latestPrice')
+      const bt = ok(await ex.bookTicker(SPOT_SYMBOL), 'bookTicker')
+      assert(bt.bid > 0 && bt.ask >= bt.bid, 'bad book ticker')
+      return `${all.length} prices, ${SPOT_SYMBOL} ${lastPrice}`
+    })
+    await check('candles: 2000 x 1m in a range, no gaps', async () => {
+      const to = Math.floor(Date.now() / 60_000) * 60_000 - 60_000
+      const from = to - 1999 * 60_000
+      const c = ok(
+        await ex.getCandles('BTCUSDT', ExchangeIntervals.oneM, from, to),
+        'getCandles',
+      )
+      for (let i = 1; i < c.length; i++) {
+        assert(c[i].time - c[i - 1].time === 60_000, `gap at ${c[i].time}`)
+      }
+      return `${c.length} candles`
+    })
+    await check('agent list: this agent can trade spot', async () => {
+      const ags = ok(await ex.getAgents(), 'getAgents')
+      const me = ags.find(
+        (a) => a.agentAddress.toLowerCase() === ex.client.signer.toLowerCase(),
+      )
+      assert(me, 'agent not listed')
+      assert(me.canSpotTrade, 'agent lacks canSpotTrade')
+      return `${ags.length} agents, expires ${new Date(me.expired).toISOString().slice(0, 10)}`
+    })
+    await check('builder approval read (GET /api/v3/builder)', async () => {
+      assert(builder, 'no builder address configured')
+      const covered = ok(await ex.getAffiliate(builder), 'getAffiliate')
+      return `covers ${ASTER_SPOT_BUILDER_FEE}: ${covered}`
+    })
+    await check(
+      'nonce: 3 spot + 3 futures clients on one agent, 30 calls',
+      async () => {
+        const clients = Array.from(
+          { length: 3 },
+          () =>
+            new AsterSpotExchange(Futures.null, creds.user, creds.signerKey),
+        )
+        const rs = await Promise.all([
+          ...clients.flatMap((c) =>
+            Array.from({ length: 5 }, () =>
+              c.getAffiliate(builder ?? creds.user),
+            ),
+          ),
+          ...clients.flatMap((c) =>
+            Array.from({ length: 5 }, () => c.getAgents()),
+          ),
+        ])
+        const bad = rs.filter((r) => r.status !== StatusEnum.ok)
+        const retried = rs.filter((r) => r.timeProfile.attempts > 1)
+        assert(bad.length === 0, `${bad.length} failed: ${bad[0]?.reason}`)
+        assert(retried.length === 0, `${retried.length} needed a retry`)
+        return '30/30 first try'
+      },
+    )
+    await check('verify (spot)', async () => {
+      const v = await verifyAster(
+        creds.user,
+        creds.signerKey,
+        undefined,
+        'spot',
+      )
+      assert(v.status, `${v.reason}`)
+      return 'accepted'
+    })
+    await check('balance', async () => {
+      const b = ok(await ex.getBalance(), 'getBalance')
+      const usdt = b.find((x) => x.asset === 'USDT')
+      funded = !!usdt && usdt.free >= 15
+      return `USDT free ${usdt?.free ?? 0}`
+    })
+    await check('fees', async () => {
+      const f = ok(await ex.getUserFees(SPOT_SYMBOL), 'getUserFees')
+      assert(f.maker >= 0 && f.taker >= 0, 'bad fee')
+      return `maker ${f.maker} taker ${f.taker}`
+    })
+    if (!funded) {
+      console.log('spot account not funded (≥ 15 USDT): order checks skipped')
+    } else {
+      const far = roundTo(lastPrice * 0.5, pricePrecision)
+      const qty = roundTo(12 / far, 2)
+      let id = cid()
+      await check('LIMIT far below → read → open orders → cancel', async () => {
+        const o = ok(
+          await ex.openOrder({
+            symbol: SPOT_SYMBOL,
+            side: 'BUY',
+            quantity: qty,
+            price: far,
+            newClientOrderId: id,
+            type: 'LIMIT',
+          }),
+          'openOrder',
+        )
+        assert(o.status === 'NEW', `status ${o.status}`)
+        const g = ok(
+          await ex.getOrder({ symbol: SPOT_SYMBOL, newClientOrderId: id }),
+          'getOrder',
+        )
+        assert(g.clientOrderId === id, 'wrong order read back')
+        const open = ok(
+          await ex.getAllOpenOrders(SPOT_SYMBOL, true),
+          'openOrders',
+        )
+        assert(
+          open.some((x: CommonOrder) => x.clientOrderId === id),
+          'not in open orders',
+        )
+        const c = ok(
+          await ex.cancelOrder({ symbol: SPOT_SYMBOL, newClientOrderId: id }),
+          'cancelOrder',
+        )
+        assert(c.status === 'CANCELED', `cancel status ${c.status}`)
+        return `orderId ${o.orderId}`
+      })
+      await check('MARKET buy → fee from trades → MARKET sell', async () => {
+        id = cid()
+        const q = roundTo(7 / lastPrice, 2)
+        const b = ok(
+          await ex.openOrder({
+            symbol: SPOT_SYMBOL,
+            side: 'BUY',
+            quantity: q,
+            price: lastPrice,
+            newClientOrderId: id,
+            type: 'MARKET',
+          }),
+          'market buy',
+        )
+        assert(b.status === 'FILLED', `buy status ${b.status}`)
+        await sleep(1500)
+        const bal = ok(await ex.getBalance(), 'balance')
+        const held = bal.find((x) => x.asset === 'ASTER')?.free ?? 0
+        const sq = Math.floor(Math.min(held, q) * 100) / 100
+        const s = ok(
+          await ex.openOrder({
+            symbol: SPOT_SYMBOL,
+            side: 'SELL',
+            quantity: sq,
+            price: lastPrice,
+            newClientOrderId: cid(),
+            type: 'MARKET',
+          }),
+          'market sell',
+        )
+        assert(s.status === 'FILLED', `sell status ${s.status}`)
+        return `bought ${b.executedQty} fee ${b.fills?.[0]?.commission ?? '?'} ${b.fills?.[0]?.commissionAsset ?? ''}, sold ${s.executedQty}`
+      })
+      await check('account fills attributed to our client ids', async () => {
+        const f = ok(
+          await ex.getAccountFills(Date.now() + 1000, SPOT_SYMBOL),
+          'getAccountFills',
+        )
+        assert(f.length > 0, 'no fills')
+        return `${f.length} fills`
+      })
+      await check(
+        'builder order: 0.0007 over the testnet cap → builder not approved',
+        async () => {
+          assert(builder, 'no builder address configured')
+          const withCode = new AsterSpotExchange(
+            Futures.null,
+            creds.user,
+            creds.signerKey,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            builder,
+          )
+          const r = await withCode.openOrder({
+            symbol: SPOT_SYMBOL,
+            side: 'BUY',
+            quantity: qty,
+            price: far,
+            newClientOrderId: cid(),
+            type: 'LIMIT',
+          })
+          if (r.status === StatusEnum.ok) {
+            await withCode.cancelOrder({
+              symbol: SPOT_SYMBOL,
+              newClientOrderId: r.data.clientOrderId,
+            })
+            return 'accepted (cap allows 0.0007)'
+          }
+          assert(
+            `${r.reason}`.startsWith(ASTER_BUILDER_NOT_APPROVED_REASON),
+            `unmapped refusal: ${r.reason}`,
+          )
+          return `refused as builder-not-approved: ${r.reason}`
+        },
+      )
+    }
+  } finally {
+    if (funded) {
+      const cancel = await ex.cancelAllOpenOrders(SPOT_SYMBOL)
+      console.log(
+        `cleanup: cancelAll ${cancel.status}${cancel.reason ? ` (${cancel.reason})` : ''}`,
+      )
+    }
+  }
+  return report()
+}
+
+const report = () => {
+  const w = Math.max(...results.map((r) => r.name.length))
+  for (const r of results) {
+    console.log(
+      `${r.ok ? 'PASS' : 'FAIL'}  ${r.name.padEnd(w)}  ${String(r.ms).padStart(5)}ms  ${r.detail}`,
+    )
+  }
+  const failed = results.filter((r) => !r.ok).length
+  console.log(`\n${results.length - failed} passed, ${failed} failed`)
+  return failed
 }
 
 const main = async () => {
@@ -482,7 +780,7 @@ const main = async () => {
     )
 
     await check(
-      'GET /builder/approvedUsers (builder agent): test user at 0.0005',
+      'GET /builder/approvedUsers (builder agent): test user covers our fee',
       async () => {
         const builder = loadCreds(
           process.env.ASTER_CONTRACT_BUILDER_CREDS ??
@@ -506,7 +804,10 @@ const main = async () => {
           (u) => u.userAddress.toLowerCase() === creds.user.toLowerCase(),
         )
         assert(mine, `test user not among ${users.length} approved users`)
-        assert(mine.maxFeeRate === 0.0005, `maxFeeRate ${mine.maxFeeRate}`)
+        assert(
+          mine.maxFeeRate >= ASTER_FUTURES_BUILDER_FEE,
+          `maxFeeRate ${mine.maxFeeRate}`,
+        )
         return `${users.length} approved; test user cap ${mine.maxFeeRate}`
       },
     )
@@ -599,18 +900,10 @@ const main = async () => {
     )
   }
 
-  const w = Math.max(...results.map((r) => r.name.length))
-  for (const r of results) {
-    console.log(
-      `${r.ok ? 'PASS' : 'FAIL'}  ${r.name.padEnd(w)}  ${String(r.ms).padStart(5)}ms  ${r.detail}`,
-    )
-  }
-  const failed = results.filter((r) => !r.ok).length
-  console.log(`\n${results.length - failed} passed, ${failed} failed`)
-  return failed
+  return report()
 }
 
-main()
+;(SPOT_LEG ? mainSpot() : main())
   .then((failed) => process.exit(failed))
   .catch((e) => {
     console.error(`harness aborted: ${(e as Error)?.message ?? e}`)

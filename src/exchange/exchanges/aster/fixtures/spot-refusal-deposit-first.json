@@ -1,0 +1,12 @@
+{
+  "method": "POST",
+  "path": "/api/v3/order",
+  "status": 400,
+  "headers": {
+    "x-mbx-used-weight-1m": "68"
+  },
+  "body": {
+    "code": -5050,
+    "msg": "This function can only be used after deposit"
+  }
+}

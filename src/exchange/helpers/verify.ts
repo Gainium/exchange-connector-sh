@@ -520,11 +520,15 @@ const verifyExchange = async (
   if ([ExchangeEnum.kraken, ExchangeEnum.krakenUsdm].includes(provider)) {
     return verifyKraken(tradeType, key, secret)
   }
-  if (provider === ExchangeEnum.asterUsdm) {
-    if (tradeType === TradeTypeEnum.spot) {
-      return { status: false, reason: 'Aster spot is not supported yet' }
-    }
-    return verifyAster(key, secret)
+  if ([ExchangeEnum.aster, ExchangeEnum.asterUsdm].includes(provider)) {
+    return verifyAster(
+      key,
+      secret,
+      undefined,
+      provider === ExchangeEnum.aster || tradeType === TradeTypeEnum.spot
+        ? 'spot'
+        : 'futures',
+    )
   }
   return { status: false, reason: 'Exchange not supported' }
 }

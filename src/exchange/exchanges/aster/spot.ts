@@ -1,0 +1,222 @@
+import { Exchange } from '../../abstractExchange'
+import {
+  BaseReturn,
+  BuilderApprovedUser,
+  CommonOrder,
+  FreeAsset,
+  Futures,
+  FundingRateResponse,
+  MarginType,
+  OrderTypes,
+  OrderTypeT,
+  PositionSide,
+} from '../../types'
+import { AsterClient, AsterParams } from './asterClient'
+import AsterExchange, {
+  AsterApiPaths,
+  AsterSymbol,
+  isAsciiSymbol,
+} from './index'
+import { asterSpotLimit } from './limit'
+
+/**
+ * Builder fee we attach to a free user's SPOT orders, as a fraction
+ * (0.07 %), the same as Hyperliquid spot. Aster caps a spot builder approval
+ * at 1 % on mainnet (docs); testnet caps it at 0.01 %, so on testnet a spot
+ * order carrying this fee is refused unless the fee is overridden.
+ */
+export const ASTER_SPOT_BUILDER_FEE = 0.0007
+
+export const ASTER_SPOT_PATHS: AsterApiPaths = {
+  exchangeInfo: '/api/v3/exchangeInfo',
+  tickerPrice: '/api/v3/ticker/price',
+  bookTicker: '/api/v3/ticker/bookTicker',
+  klines: '/api/v3/klines',
+  aggTrades: '/api/v3/aggTrades',
+  order: '/api/v3/order',
+  openOrders: '/api/v3/openOrders',
+  allOpenOrders: '/api/v3/allOpenOrders',
+  userTrades: '/api/v3/userTrades',
+  commissionRate: '/api/v3/commissionRate',
+  builder: '/api/v3/builder',
+}
+
+/**
+ * A spot symbol NAME we list: printable ASCII and no underscore. Aster spot
+ * also lists short-lived outcome markets (`BTC_UP_DOWN_15M_<ts>_NUSDT`,
+ * `EVENT4_<TEAM>_WIN_YUSDT`): every one of them has an underscore, and no
+ * ordinary pair does.
+ */
+export const isAsterSpotSymbolName = (symbol: string) =>
+  isAsciiSymbol(symbol) && !`${symbol}`.includes('_')
+
+/**
+ * An exchange-info row we list: trading, an ordinary name, and
+ * `symbolType` 0 (ordinary; outcome markets are 1). The name rule stays even
+ * with the flag: one outcome market was seen with `symbolType` 0.
+ */
+export const isAsterSpotListed = (s: AsterSymbol) =>
+  s.status === 'TRADING' &&
+  isAsterSpotSymbolName(s.symbol) &&
+  (s.symbolType === undefined || s.symbolType === null || +s.symbolType === 0)
+
+/**
+ * Aster spot (`aster`): the same agent wallet, signature and nonce floor as
+ * the perpetuals adapter, on the spot host (`/api/v3/*`). Everything that is
+ * not spot-specific (limits, retry and refusal policy, the placement safety
+ * of `placeOrder`, fees from trades, account fills, the agent list) is the
+ * perpetuals code, reached through its `api`/`limiter`/`market` hooks.
+ *
+ * The agent list lives on the futures host only, so a second client signs
+ * that one read. Both clients sign with the same agent, so their nonces come
+ * from the one per-agent floor.
+ */
+class AsterSpotExchange extends AsterExchange implements Exchange {
+  static SPOT_BUILDER_FEE = ASTER_SPOT_BUILDER_FEE
+  /** Signs `/fapi/v3/agent` (the only agent list Aster has). */
+  futuresClient: AsterClient
+  protected override market = 'spot' as const
+  protected override api = ASTER_SPOT_PATHS
+  protected override limiter = asterSpotLimit
+
+  constructor(
+    _futures: Futures,
+    key: string,
+    secret: string,
+    passphrase?: string,
+    environment?: string,
+    keysType?: unknown,
+    okxSource?: string,
+    code?: string,
+    bybitHost?: unknown,
+    subaccount?: boolean,
+  ) {
+    super(
+      Futures.null,
+      key,
+      secret,
+      passphrase,
+      environment,
+      keysType,
+      okxSource,
+      code,
+      bybitHost,
+      subaccount,
+    )
+    this.futuresClient = this.client
+    this.client = new AsterClient({
+      user: key,
+      agentKey: secret,
+      market: 'spot',
+    })
+  }
+
+  protected override get supported() {
+    return true
+  }
+
+  protected override get agentClient(): AsterClient {
+    return this.futuresClient
+  }
+
+  /** Futures-only methods answer this on spot. */
+  protected override errorFutures<T>(timeProfile = this.getEmptyTimeProfile()) {
+    return this.returnBad(timeProfile)(
+      new Error('Method not supported'),
+    ) as BaseReturn<T>
+  }
+
+  protected override isListed(s: AsterSymbol) {
+    return isAsterSpotListed(s)
+  }
+
+  protected override isListedName(symbol: string) {
+    return isAsterSpotSymbolName(symbol)
+  }
+
+  protected override get builderFeeRate() {
+    return AsterSpotExchange.SPOT_BUILDER_FEE
+  }
+
+  /** `GET /api/v3/account` balances, as the venue reports them. */
+  override async getBalance(): Promise<BaseReturn<FreeAsset>> {
+    return this.run('getBalance', 5, 0, async () => {
+      const r = await this.client.signedRequest<{
+        balances?: { asset: string; free: string; locked: string }[]
+      }>('GET', '/api/v3/account')
+      return (r.data?.balances ?? []).map((b) => ({
+        asset: b.asset,
+        free: parseFloat(`${b.free}`),
+        locked: parseFloat(`${b.locked}`),
+      }))
+    })
+  }
+
+  override async getFundingRateHistory(): Promise<
+    BaseReturn<FundingRateResponse[]>
+  > {
+    return this.notSupported()
+  }
+
+  /**
+   * Spot order params in wire (= signed) order. MARKET sells and buys by base
+   * `quantity` (the platform sizes every order in base); `reduceOnly`,
+   * `positionSide` and the response type do not exist on spot.
+   */
+  override orderParams(order: {
+    symbol: string
+    side: OrderTypes
+    quantity: number
+    price: number
+    newClientOrderId?: string
+    type?: OrderTypeT
+  }): AsterParams {
+    const market = order.type === 'MARKET'
+    const p: AsterParams = {
+      symbol: order.symbol,
+      side: order.side,
+      type: market ? 'MARKET' : 'LIMIT',
+    }
+    if (!market) p.timeInForce = 'GTC'
+    p.quantity = this.convertNumberToString(order.quantity)
+    if (!market) p.price = this.convertNumberToString(order.price)
+    if (order.newClientOrderId) p.newClientOrderId = order.newClientOrderId
+    return { ...p, ...this.builderParams() }
+  }
+
+  override async openOrder(order: {
+    symbol: string
+    side: OrderTypes
+    quantity: number
+    price: number
+    newClientOrderId?: string
+    type?: OrderTypeT
+    reduceOnly?: boolean
+    positionSide?: PositionSide
+    marginType?: MarginType
+    leverage?: number
+  }): Promise<BaseReturn<CommonOrder>> {
+    return this.placeOrder(
+      this.orderParams(order),
+      order.symbol,
+      order.newClientOrderId,
+    )
+  }
+
+  /**
+   * Aster has no builder-side list of SPOT approvals: the futures list does
+   * not carry them and the spot host has no such endpoint. A spot approval is
+   * checked per connection with {@link getAffiliate} (`GET /api/v3/builder`).
+   */
+  override async getBuilderApprovedUsers(): Promise<
+    BaseReturn<BuilderApprovedUser[]>
+  > {
+    return this.returnBad(this.getEmptyTimeProfile())(
+      new Error(
+        'Method not supported: Aster has no builder approved-user list for spot; check each connection with getAffiliate',
+      ),
+    ) as BaseReturn<BuilderApprovedUser[]>
+  }
+}
+
+export default AsterSpotExchange

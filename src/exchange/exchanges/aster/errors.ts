@@ -36,6 +36,14 @@
  *
  * `-1000` is overloaded (F17): `Nonce used` is the same code and is RETRYABLE
  * (sign again, fresh nonce). Classified by message, never by code alone.
+ *
+ * Spot (`market = 'spot'`) speaks Binance SPOT codes and texts (`-2010`,
+ * `-2013 Order does not exist.`, `-2018 Balance is insufficient.`), passed
+ * through verbatim for the same reason. Two spot-only rewrites:
+ *
+ * - `-2015 Invalid API-key, IP, or permissions for action` → the agent has
+ *   no spot permission (`canSpotTrade:false`); reconnect.
+ * - builder refusals, matched by text (spot words them, no own code).
  */
 
 export type AsterRefusal = {
@@ -59,6 +67,23 @@ export const ASTER_NO_AGENT_REASON =
 
 export const ASTER_BUILDER_NOT_APPROVED_REASON =
   'Aster builder fee has not been approved for Gainium on this account (approval missing, revoked, or below the fee). Approve it again from your Aster connection in Gainium'
+
+/**
+ * Spot refusal of an agent that was approved without `canSpotTrade`. Aster
+ * lets such an agent READ the spot account (and open a listenKey), but every
+ * spot order or cancel answers `-2015 Invalid API-key, IP, or permissions for
+ * action` (401). Keeps `Invalid API-key` (the auth-guard signature) and says
+ * what fixes it.
+ */
+export const ASTER_SPOT_NOT_PERMITTED_REASON =
+  'Invalid API-key: this Aster API wallet cannot trade spot. Reconnect Aster in Gainium to approve an API wallet with spot trading (Invalid API-key, IP, or permissions for action)'
+
+/**
+ * Spot builder refusals are worded, not numbered like the futures `-5025` /
+ * `-5026` ("Builder not found", "Fee rate exceeds user's authorization").
+ */
+const SPOT_BUILDER_REFUSAL =
+  /builder not found|cannot found builder|fee rate exceeds|bigger than builder/i
 
 export const ASTER_DEPOSIT_FIRST_REASON =
   'Deposit to Aster first: Aster refuses trading and account calls until the main wallet has made a deposit (This function can only be used after deposit)'
@@ -114,9 +139,21 @@ export const describeAsterRefusal = (
   msg: string,
   httpStatus = 400,
   retryAfterMs?: number,
+  market: 'futures' | 'spot' = 'futures',
 ): AsterRefusal => {
   const m = `${msg ?? ''}`
   const lower = m.toLowerCase()
+  if (market === 'spot') {
+    if (code === -2015) {
+      return { reason: ASTER_SPOT_NOT_PERMITTED_REASON, retry: false }
+    }
+    if (SPOT_BUILDER_REFUSAL.test(m)) {
+      return {
+        reason: `${ASTER_BUILDER_NOT_APPROVED_REASON} (${m})`,
+        retry: false,
+      }
+    }
+  }
   // 418: the IP is banned. Never retried (each attempt extends the ban); the
   // whole process backs off.
   if (code === 418 || httpStatus === 418) {

@@ -112,6 +112,7 @@ const main = async () => {
   )
 
   let startPosition = 0
+  let marketFill: { orderId: string; clientOrderId: string } | null = null
   let pricePrecision = 1
   let lastPrice = 0
   const opened: string[] = []
@@ -272,6 +273,42 @@ const main = async () => {
       },
     )
 
+    await check(
+      're-sent client id (-4015) hands back the resting order, one order live',
+      async () => {
+        const id = cid()
+        opened.push(id)
+        const price = roundTo(lastPrice * 0.7, Math.min(pricePrecision, 1))
+        const req = {
+          symbol: SYMBOL,
+          side: 'BUY' as const,
+          quantity: QTY,
+          price,
+          newClientOrderId: id,
+          type: 'LIMIT' as const,
+          positionSide: PositionSide.BOTH,
+        }
+        const first = ok(await ex.openOrder(req), 'first')
+        await sleep(500)
+        const again = ok(await ex.openOrder(req), 're-send')
+        assert(
+          `${again.orderId}` === `${first.orderId}`,
+          `got ${again.orderId}, placed ${first.orderId}`,
+        )
+        const list = ok(
+          await ex.getAllOpenOrders(SYMBOL, true),
+          'open',
+        ) as CommonOrder[]
+        const live = list.filter((x) => x.clientOrderId === id).length
+        assert(live === 1, `${live} live orders under ${id}`)
+        ok(
+          await ex.cancelOrder({ symbol: SYMBOL, newClientOrderId: id }),
+          'cancel',
+        )
+        return `order ${first.orderId} returned again, 1 live`
+      },
+    )
+
     await check('limit → cancel by order id', async () => {
       const id = cid()
       opened.push(id)
@@ -321,6 +358,7 @@ const main = async () => {
           +o.executedQty === QTY && +o.price > 0,
           `filled ${o.executedQty} @ ${o.price}`,
         )
+        marketFill = { orderId: `${o.orderId}`, clientOrderId: id }
         const g = ok(
           await ex.getOrder({ symbol: SYMBOL, newClientOrderId: id }),
           'get',
@@ -362,6 +400,34 @@ const main = async () => {
       )
       return `position ${pos}`
     })
+
+    await check(
+      'account fills read back the market fill (client id, fee as charged)',
+      async () => {
+        assert(marketFill, 'no market fill to look for (market check failed)')
+        await sleep(1000)
+        const fills = ok(
+          await ex.getAccountFills(Date.now() + 1000, SYMBOL),
+          'fills',
+        )
+        const mine = fills.filter((f) => f.orderId === marketFill.orderId)
+        assert(
+          mine.length > 0,
+          `order ${marketFill.orderId} not in ${fills.length} fills`,
+        )
+        const f = mine[0]
+        assert(
+          f.clientOrderId === marketFill.clientOrderId,
+          `client id ${f.clientOrderId}`,
+        )
+        assert(f.side === 'BUY' && +f.price > 0 && +f.quantity > 0, 'shape')
+        assert(
+          f.fee !== undefined || (f.feeCharged && f.feeAsset),
+          'no fee on the fill',
+        )
+        return `${fills.length} fills; ours ${f.quantity} @ ${f.price}, fee ${f.fee ?? f.feeCharged} ${f.fee !== undefined ? 'quote' : f.feeAsset}`
+      },
+    )
 
     await check('user fees (one + all)', async () => {
       const f = ok(await ex.getUserFees(SYMBOL), 'fees')

@@ -180,6 +180,13 @@ export type AccountFill = {
   /** Fee paid on this fill in the quote coin, positive, where the venue says. */
   fee?: string
   /**
+   * Fee as the venue charged it, positive, in `feeAsset`, where that is not
+   * the quote coin and so `fee` is absent (Aster charges in ASTER when the
+   * account pays fees with it). A caller pricing it converts it itself.
+   */
+  feeCharged?: string
+  feeAsset?: string
+  /**
    * Profit or loss the venue booked on this fill, where it says (Binance
    * futures `realizedPnl`). Passed through for diagnostics.
    */

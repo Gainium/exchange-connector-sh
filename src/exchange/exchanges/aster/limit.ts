@@ -44,6 +44,18 @@ const windows: Record<'weight' | 'orders1m' | 'orders10s', Window> = {
   },
 }
 
+/**
+ * Set when Aster answers 429 / -1003 / 418: until then every call in this
+ * process waits, and the published weight usage reads full so the balancer
+ * routes Aster traffic to another connector.
+ */
+let blockedUntil = 0
+
+/** Block the limiter for `ms` (extends, never shortens, a current block). */
+const penalize = (ms: number, now = Date.now()) => {
+  blockedUntil = Math.max(blockedUntil, now + Math.max(0, ms))
+}
+
 const roll = (w: Window, now: number) => {
   if (now - w.start >= w.frame) {
     w.start = now - (now % w.frame)
@@ -61,6 +73,9 @@ const waitFor = (w: Window, n: number, now: number) =>
  * is reserved in that case).
  */
 const reserve = (weight: number, orders = 0, now = Date.now()): number => {
+  if (blockedUntil > now) {
+    return blockedUntil - now
+  }
   roll(windows.weight, now)
   roll(windows.orders1m, now)
   roll(windows.orders10s, now)
@@ -82,7 +97,10 @@ const reserve = (weight: number, orders = 0, now = Date.now()): number => {
 const getUsage = (now = Date.now()) => {
   const ratio = (w: Window) => (now - w.start >= w.frame ? 0 : w.used / w.max)
   return [
-    { type: 'weight', value: ratio(windows.weight) },
+    {
+      type: 'weight',
+      value: blockedUntil > now ? 1 : ratio(windows.weight),
+    },
     {
       type: 'orders',
       value: Math.max(ratio(windows.orders1m), ratio(windows.orders10s)),
@@ -92,10 +110,11 @@ const getUsage = (now = Date.now()) => {
 
 /** Test hook. */
 const reset = () => {
+  blockedUntil = 0
   for (const w of Object.values(windows)) {
     w.used = 0
     w.start = 0
   }
 }
 
-export default { reserve, getUsage, reset }
+export default { reserve, getUsage, reset, penalize }

@@ -4,6 +4,7 @@ import AbstractExchange, {
 } from '../../abstractExchange'
 import { noBookTicker, toBookTicker } from '../bookTicker'
 import {
+  AccountFill,
   AllPricesResponse,
   BaseReturn,
   CandleResponse,
@@ -35,6 +36,7 @@ import { pooledMarginFromBinance } from '../binance/pooledMargin'
 import { binanceDeliveryTime } from '../../helpers/deliveryTime'
 import { pageCandleRange } from '../../helpers/candlePager'
 import { normalizeOrderFees } from '../../helpers/orderFee'
+import { binanceTradesToAccountFills } from '../binance/accountFills'
 import { unknownPermissions } from '../../helpers/keyPermissions'
 import {
   AsterClient,
@@ -43,7 +45,11 @@ import {
   isAsterAddress,
   isAsterDemo,
 } from './asterClient'
-import { describeAsterRefusal, isAmbiguousForPlacement } from './errors'
+import {
+  ASTER_DUPLICATE_CLIENT_ID_REASON,
+  ASTER_MAX_CLIENT_ID_LENGTH,
+  describeAsterRefusal,
+} from './errors'
 import limitHelper from './limit'
 
 /** Most bars one `/fapi/v3/klines` call serves (P0 measured, F12). */
@@ -51,8 +57,8 @@ export const ASTER_CANDLE_PAGE_SIZE = 1500
 
 /**
  * Builder fee we attach to a free user's orders, as a fraction (0.045 %).
- * TODO(spec 431 Q2): fee rate pending a product decision; 0.045 % is the
- * spec's recommendation (same as Hyperliquid perps). Aster caps it at 0.1 %.
+ * Matches Hyperliquid's `FUTURES_BUILDER_FEE` (0.00045). Aster caps a builder
+ * fee at 0.1 %.
  */
 export const ASTER_FUTURES_BUILDER_FEE = 0.00045
 
@@ -136,6 +142,7 @@ export type AsterTrade = {
   commission: string
   commissionAsset: string
   time: number
+  realizedPnl?: string
 }
 
 /** One exchange-info row, mapped as the Binance USDⓈ-M adapter maps it. */
@@ -375,19 +382,38 @@ class AsterExchange extends AbstractExchange implements Exchange {
     ) as BaseReturn<T>
   }
 
+  /** An error from a venue call, as an AsterError plus its refusal policy. */
+  private classify(e: unknown) {
+    const err =
+      e instanceof AsterError
+        ? e
+        : new AsterError(`${(e as Error)?.message ?? e}`, 0, 0)
+    const refusal = describeAsterRefusal(
+      err.code,
+      err.venueMessage,
+      err.httpStatus,
+      err.retryAfterMs,
+    )
+    if (refusal.backoffMs) {
+      // Rate-limited or banned: the whole process backs off, not this call.
+      limitHelper.penalize(refusal.backoffMs)
+      this.onUsage()
+    }
+    return { err, refusal }
+  }
+
   /**
    * Run one venue call with limits, profiling and the refusal policy in
    * `errors.ts`: retryable refusals are retried (each attempt signs again with
    * a fresh nonce), everything else comes back NOTOK with the mapped reason.
-   * `beforeRetry` lets a placement look itself up after an ambiguous failure,
-   * so a retry can never double-place an order that did reach the book.
+   * Not for placements: a placement must never be re-sent blind, see
+   * {@link AsterExchange#openOrder}.
    */
   protected async run<T>(
     label: string,
     weight: number,
     orders: number,
     exec: () => Promise<T>,
-    beforeRetry?: (e: AsterError) => Promise<T | undefined>,
   ): Promise<BaseReturn<T>> {
     let tp = this.getEmptyTimeProfile()
     for (;;) {
@@ -406,31 +432,13 @@ class AsterExchange extends AbstractExchange implements Exchange {
         return this.returnGood<T>(tp)(r)
       } catch (e) {
         tp = this.endProfilerTime(tp, 'exchange')
-        const err =
-          e instanceof AsterError
-            ? e
-            : new AsterError(`${(e as Error)?.message ?? e}`, 0, 0)
-        const refusal = describeAsterRefusal(
-          err.code,
-          err.venueMessage,
-          err.httpStatus,
-        )
+        const { err, refusal } = this.classify(e)
         if (refusal.retry && tp.attempts < this.retry) {
           Logger.warn(
             `Aster ${label} attempt ${tp.attempts} failed (${err.code} ${err.venueMessage}), retrying`,
           )
           if (refusal.waitMs) await sleep(refusal.waitMs)
           tp.attempts++
-          if (beforeRetry) {
-            try {
-              const found = await beforeRetry(err)
-              if (found !== undefined) {
-                return this.returnGood<T>(tp)(found)
-              }
-            } catch {
-              // lookup failed too: fall through to the retry
-            }
-          }
           continue
         }
         return this.returnBad(tp)(
@@ -884,38 +892,212 @@ class AsterExchange extends AbstractExchange implements Exchange {
   }): Promise<BaseReturn<CommonOrder>> {
     if (!this.futures) return this.errorFutures()
     const params = this.orderParams(order)
-    return this.run(
-      'openOrder',
-      1,
-      1,
-      async () => {
+    const id = order.newClientOrderId
+    const bad = (tp: TimeProfile, reason: string) =>
+      this.returnBad(tp)(new Error(reason)) as BaseReturn<CommonOrder>
+    let tp = this.getEmptyTimeProfile()
+    for (;;) {
+      tp = await this.checkLimits('openOrder', 1, 1, tp)
+      if (tp.inQueueStartTime && tp.inQueueEndTime) {
+        const diff = tp.inQueueEndTime - tp.inQueueStartTime
+        if (diff >= this.timeout) {
+          Logger.error(`Aster queue time is too long ${diff / 1000} openOrder`)
+          return bad(tp, 'Response timeout')
+        }
+      }
+      tp = this.startProfilerTime(tp, 'exchange')
+      try {
         const r = await this.client.signedRequest<AsterOrder>(
           'POST',
           '/fapi/v3/order',
           params,
         )
-        return this.withFees(r.data)
-      },
-      async (e) => {
-        // A placement that may have reached the book: look before re-sending.
+        tp = this.endProfilerTime(tp, 'exchange')
+        return this.returnGood<CommonOrder>(tp)(await this.withFees(r.data))
+      } catch (e) {
+        tp = this.endProfilerTime(tp, 'exchange')
+        const { err, refusal } = this.classify(e)
+        const left = tp.attempts < this.retry
+        // `-4015` for an id Aster accepts the length of = the id is taken:
+        // most likely by this very order, placed by an earlier attempt whose
+        // answer was lost. Hand back the order if the venue shows it; else
+        // say "duplicate", which main-app resolves by looking it up.
         if (
-          !order.newClientOrderId ||
-          !isAmbiguousForPlacement(e.code, e.httpStatus)
+          err.code === -4015 &&
+          id &&
+          id.length <= ASTER_MAX_CLIENT_ID_LENGTH
         ) {
-          return undefined
+          const look = await this.lookUpPlacement(order.symbol, id, tp)
+          tp = look.tp
+          if (look.order) {
+            return this.returnGood<CommonOrder>(tp)(look.order)
+          }
+          // Deliberately NOT the venue's text: "Client order id is not
+          // valid" is what main-app reads as a format refusal.
+          return bad(tp, `${ASTER_DUPLICATE_CLIENT_ID_REASON} (-4015)`)
         }
-        try {
-          const r = await this.client.signedRequest<AsterOrder>(
-            'GET',
-            '/fapi/v3/order',
-            { symbol: order.symbol, origClientOrderId: order.newClientOrderId },
+        if (refusal.ambiguous) {
+          // The order may be on the book. Without an id there is nothing to
+          // resolve by: sent once, reported as unknown. With one, ask; resend
+          // only on a definite "no such order".
+          if (!id) {
+            return bad(tp, `${this.exchangeProblems}${refusal.reason}`)
+          }
+          if (refusal.waitMs) await sleep(refusal.waitMs)
+          const look = await this.lookUpPlacement(order.symbol, id, tp)
+          tp = look.tp
+          if (look.order) {
+            return this.returnGood<CommonOrder>(tp)(look.order)
+          }
+          if (look.notFound && left) {
+            Logger.warn(
+              `Aster openOrder ${id}: no answer (${err.venueMessage}) and not on the venue, re-sending`,
+            )
+            tp.attempts++
+            continue
+          }
+          // Inconclusive lookup, or out of attempts: never guess.
+          return bad(tp, `${this.exchangeProblems}${refusal.reason}`)
+        }
+        // Rejected before it reached the book (nonce, rate limit, clock):
+        // re-sending cannot double it.
+        if (refusal.retry && left) {
+          Logger.warn(
+            `Aster openOrder attempt ${tp.attempts} refused (${err.code} ${err.venueMessage}), retrying`,
           )
-          return this.withFees(r.data)
-        } catch {
-          return undefined
+          if (refusal.waitMs) await sleep(refusal.waitMs)
+          tp.attempts++
+          continue
         }
-      },
-    )
+        return bad(
+          tp,
+          refusal.retry
+            ? `${this.exchangeProblems}${refusal.reason}`
+            : refusal.reason,
+        )
+      }
+    }
+  }
+
+  /**
+   * Is the order with client id `id` on the venue? `order` when it is,
+   * `notFound` only on Aster's definite `-2013 Order does not exist.`;
+   * anything else (no answer, 5xx, rate limit) is inconclusive.
+   */
+  private async lookUpPlacement(
+    symbol: string,
+    id: string,
+    tp: TimeProfile,
+  ): Promise<{ order?: CommonOrder; notFound?: boolean; tp: TimeProfile }> {
+    tp = await this.checkLimits('openOrder lookup', 1, 0, tp)
+    try {
+      const r = await this.client.signedRequest<AsterOrder>(
+        'GET',
+        '/fapi/v3/order',
+        { symbol, origClientOrderId: id },
+      )
+      return { order: await this.withFees(r.data), tp }
+    } catch (e) {
+      const { err } = this.classify(e)
+      return { notFound: err.code === -2013, tp }
+    }
+  }
+
+  /**
+   * Account fills for `symbol` since `sinceMs` (the 7 days before it), newest
+   * first, attributed to their orders' client ids. Same contract and mapping
+   * as Binance USDⓈ-M (`binance/accountFills.ts`): the trade rows are the same
+   * shape. main-app uses this to price fills it did not place itself (a
+   * liquidation, a close made on Aster's site). Fees: `fee` when charged in
+   * the quote coin; otherwise `feeCharged` + `feeAsset` as charged (ASTER).
+   */
+  override async getAccountFills(
+    sinceMs?: number,
+    symbol?: string,
+  ): Promise<BaseReturn<AccountFill[]>> {
+    if (!this.futures) return this.errorFutures()
+    if (!symbol) {
+      return this.returnGood<AccountFill[]>(this.getEmptyTimeProfile())([])
+    }
+    const window = 7 * 24 * 60 * 60 * 1000
+    const limit = 1000
+    const maxPages = 5
+    const maxOrders = 20
+    return this.run('getAccountFills', 5, 0, async () => {
+      const trades = new Map<string, AsterTrade>()
+      const endTime = sinceMs ? +sinceMs - 1 : undefined
+      let startTime = endTime ? endTime - window + 1 : undefined
+      for (let page = 0; page < maxPages; page++) {
+        if (page > 0) {
+          await this.checkLimits(
+            'getAccountFills',
+            5,
+            0,
+            this.getEmptyTimeProfile(),
+          )
+        }
+        const rows =
+          (
+            await this.client.signedRequest<AsterTrade[]>(
+              'GET',
+              '/fapi/v3/userTrades',
+              {
+                symbol,
+                limit,
+                ...(startTime ? { startTime } : {}),
+                ...(endTime ? { endTime } : {}),
+              },
+            )
+          ).data ?? []
+        for (const r of rows) trades.set(`${r.id}`, r)
+        if (rows.length < limit) break
+        const newest = Math.max(...rows.map((r) => +r.time))
+        if (!Number.isFinite(newest) || (endTime && newest >= endTime)) break
+        startTime = newest + 1
+      }
+      const newestFirst = [...trades.values()].sort((a, b) => +b.time - +a.time)
+      const clientIds = new Map<string, string>()
+      for (const t of newestFirst) {
+        const orderId = `${t.orderId}`
+        if (clientIds.has(orderId)) continue
+        if (clientIds.size >= maxOrders) break
+        await this.checkLimits(
+          'getAccountFills order',
+          1,
+          0,
+          this.getEmptyTimeProfile(),
+        )
+        let o: AsterOrder | undefined
+        try {
+          o = (
+            await this.client.signedRequest<AsterOrder>(
+              'GET',
+              '/fapi/v3/order',
+              {
+                symbol,
+                orderId,
+              },
+            )
+          ).data
+        } catch (e) {
+          if (e instanceof AsterError && e.code === -2013) break
+          throw e
+        }
+        clientIds.set(orderId, `${o?.clientOrderId ?? ''}`)
+      }
+      const byFill = new Map(newestFirst.map((t) => [`${t.id}`, t]))
+      return binanceTradesToAccountFills(newestFirst, clientIds, true).map(
+        (f) => {
+          if (f.fee !== undefined) return f
+          const t = byFill.get(f.fillId)
+          const raw = `${t?.commission ?? ''}`
+          const v = Math.abs(+raw)
+          return raw !== '' && Number.isFinite(v) && t?.commissionAsset
+            ? { ...f, feeCharged: `${v}`, feeAsset: `${t.commissionAsset}` }
+            : f
+        },
+      )
+    })
   }
 
   async getOrder({

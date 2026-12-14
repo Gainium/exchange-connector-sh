@@ -25,6 +25,15 @@
  * - `-4168` isolated margin under Multi-Assets mode → a clear instruction;
  *   never retried.
  *
+ * - `-4015 Client order id is not valid.` is BOTH a malformed id and a
+ *   duplicate one (F17). `openOrder` tells them apart by length (≤ 36 means
+ *   the id is taken), looks a taken id up, and otherwise answers with
+ *   `ASTER_DUPLICATE_CLIENT_ID_REASON`, never the venue's words.
+ * - no answer, 5xx, `-1001`/`-1006`/`-1007` → `ASTER_AMBIGUOUS_PREFIX`: the
+ *   request may have been executed.
+ * - 429 / `-1003` / 418 → the shared limiter is blocked (`backoffMs`); 418 is
+ *   never retried.
+ *
  * `-1000` is overloaded (F17): `Nonce used` is the same code and is RETRYABLE
  * (sign again, fresh nonce). Classified by message, never by code alone.
  */
@@ -36,6 +45,13 @@ export type AsterRefusal = {
   retry: boolean
   /** Wait before retrying, ms. */
   waitMs?: number
+  /**
+   * Rate-limit answer (429 / -1003 / 418): block the shared limiter for this
+   * long, so every call in the process waits, not just this one.
+   */
+  backoffMs?: number
+  /** The request may have been executed (no answer, 5xx, backend timeout). */
+  ambiguous?: boolean
 }
 
 export const ASTER_NO_AGENT_REASON =
@@ -50,29 +66,71 @@ export const ASTER_DEPOSIT_FIRST_REASON =
 export const ASTER_MULTI_ASSETS_ISOLATED_REASON =
   'Isolated margin is not available while Multi-Assets mode is on for this Aster account. Use cross margin for this bot, or turn Multi-Assets mode off on Aster (Unable to adjust to isolated-margin mode under the Multi-Assets mode.)'
 
-/** Codes that are transient on their own. */
+/**
+ * Prefix of every reason whose request may have been executed. Its words are
+ * on main-app's list of "outcome unknown" markers (`timeout`, `server
+ * error`), so a placement that ends here is looked up before it is written
+ * off, never re-sent blind under a new id.
+ */
+export const ASTER_AMBIGUOUS_PREFIX =
+  'Aster request timeout or server error, outcome unknown'
+
+/**
+ * Reason for a duplicate client order id. Aster's own text for it (`-4015
+ * Client order id is not valid.`) is the same as for a malformed id, and
+ * main-app reads that text as a FORMAT refusal: it writes the order off and
+ * re-sends under a new id while the original stays live. "Duplicate
+ * clientOrderId" is the phrase main-app reads as "the venue already has it"
+ * (then it looks the order up and adopts it).
+ */
+export const ASTER_DUPLICATE_CLIENT_ID_REASON =
+  'Duplicate clientOrderId: Aster already has an order under this id'
+
+/** Aster's longest accepted client order id (F17). */
+export const ASTER_MAX_CLIENT_ID_LENGTH = 36
+
+/** Default backoff after a rate-limit answer with no Retry-After. */
+export const ASTER_RATE_LIMIT_BACKOFF_MS = 10_000
+/** Default backoff after a 418 (IP ban) with no Retry-After / ban time. */
+export const ASTER_BAN_BACKOFF_MS = 120_000
+
+/** Codes after which the request may have been executed. */
+const AMBIGUOUS_CODES = new Set([-1001, -1006, -1007])
+
+/** Codes that are transient on their own (wait before retrying, ms). */
 const RETRY_CODES = new Map<number, number>([
-  [-1001, 2_000], // internal error / disconnected
-  [-1003, 10_000], // too many requests
-  [-1006, 2_000], // unexpected response
-  [-1007, 2_000], // timeout waiting for the backend
   [-1015, 11_000], // too many new orders
   [-1021, 0], // timestamp outside the window
-  [429, 10_000],
-  [418, 30_000],
-  [500, 2_000],
-  [502, 2_000],
-  [503, 2_000],
-  [504, 2_000],
 ])
+
+/** `-1003 … IP banned until 1797260460600.` → ms from now. */
+const bannedUntil = (msg: string, now = Date.now()) => {
+  const t = msg.match(/until\s+(\d{13})/i)?.[1]
+  return t ? Math.max(0, +t - now) : undefined
+}
 
 export const describeAsterRefusal = (
   code: number,
   msg: string,
   httpStatus = 400,
+  retryAfterMs?: number,
 ): AsterRefusal => {
   const m = `${msg ?? ''}`
   const lower = m.toLowerCase()
+  // 418: the IP is banned. Never retried (each attempt extends the ban); the
+  // whole process backs off.
+  if (code === 418 || httpStatus === 418) {
+    return {
+      reason: m,
+      retry: false,
+      backoffMs: retryAfterMs ?? bannedUntil(m) ?? ASTER_BAN_BACKOFF_MS,
+    }
+  }
+  if (code === 429 || code === -1003 || httpStatus === 429) {
+    const backoffMs =
+      retryAfterMs ?? bannedUntil(m) ?? ASTER_RATE_LIMIT_BACKOFF_MS
+    return { reason: m, retry: true, waitMs: backoffMs, backoffMs }
+  }
   if (code === -1000) {
     if (lower.includes('nonce')) {
       return { reason: m, retry: true, waitMs: 0 }
@@ -96,9 +154,15 @@ export const describeAsterRefusal = (
   if (code === -4168) {
     return { reason: ASTER_MULTI_ASSETS_ISOLATED_REASON, retry: false }
   }
-  // Transport failure (code 0) and 5xx without a venue body are transient.
-  if (code === 0 || (httpStatus >= 500 && code === httpStatus)) {
-    return { reason: m, retry: true, waitMs: 5_000 }
+  // No answer, a 5xx, or a backend timeout: transient, and the request may
+  // have been executed.
+  if (isAmbiguousForPlacement(code, httpStatus)) {
+    return {
+      reason: `${ASTER_AMBIGUOUS_PREFIX} (${m})`,
+      retry: true,
+      waitMs: 2_000,
+      ambiguous: true,
+    }
   }
   if (RETRY_CODES.has(code)) {
     return { reason: m, retry: true, waitMs: RETRY_CODES.get(code) }
@@ -110,9 +174,6 @@ export const describeAsterRefusal = (
  * Is this a refusal after which a placement may or may not have reached the
  * book? Before re-sending an order after one of these, look it up first.
  */
-export const isAmbiguousForPlacement = (code: number, httpStatus: number) =>
-  code === 0 ||
-  code === -1001 ||
-  code === -1006 ||
-  code === -1007 ||
-  httpStatus >= 500
+export function isAmbiguousForPlacement(code: number, httpStatus: number) {
+  return code === 0 || AMBIGUOUS_CODES.has(code) || httpStatus >= 500
+}

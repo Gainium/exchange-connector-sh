@@ -20,6 +20,7 @@ import AsterExchange, {
 import {
   ASTER_BUILDER_NOT_APPROVED_REASON,
   ASTER_DEPOSIT_FIRST_REASON,
+  ASTER_DUPLICATE_CLIENT_ID_REASON,
   ASTER_MULTI_ASSETS_ISOLATED_REASON,
   ASTER_NO_AGENT_REASON,
   describeAsterRefusal,
@@ -35,7 +36,13 @@ import {
 } from '../../types'
 
 const FIX = path.join(__dirname, 'fixtures')
-type Fixture = { method: string; path: string; status: number; body: unknown }
+type Fixture = {
+  method: string
+  path: string
+  status: number
+  body: unknown
+  headers?: Record<string, string>
+}
 const fixture = (name: string): Fixture =>
   JSON.parse(fs.readFileSync(path.join(FIX, `${name}.json`), 'utf8'))
 
@@ -94,7 +101,10 @@ const makeExchange = (
     return {
       status: f.status,
       text: async () => JSON.stringify(f.body),
-      headers: { forEach: () => undefined },
+      headers: {
+        forEach: (cb: (v: string, k: string) => void) =>
+          Object.entries(f.headers ?? {}).forEach(([k, v]) => cb(v, k)),
+      },
     }
   }
   return { ex, calls }
@@ -353,13 +363,16 @@ describe('aster adapter: refusal mapping (every captured code)', () => {
         ),
     ],
     ['refusal-algo-cap', (r) => assert.equal(r, 'Reach max stop order limit.')],
-    [
-      'refusal-clientid-length',
-      (r) => assert.equal(r, 'Client order id is not valid.'),
-    ],
+    // -4015 on a short id = the id is taken: looked up (no route here, so
+    // inconclusive) and reported as a duplicate, never in the venue's words
+    // (main-app reads those as a format refusal). The over-long-id case is
+    // in placement.spec.ts.
     [
       'refusal-duplicate-clientid',
-      (r) => assert.equal(r, 'Client order id is not valid.'),
+      (r) => {
+        assert.ok(r.startsWith(ASTER_DUPLICATE_CLIENT_ID_REASON), r)
+        assert.ok(!/client order id is not valid/i.test(r), r)
+      },
     ],
     ['refusal-reduceonly-hedge', (r) => assert.match(r, /reduceOnly/)],
     ['refusal-builder-fee-precision', (r) => assert.match(r, /feeRate/)],

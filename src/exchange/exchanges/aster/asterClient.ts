@@ -175,12 +175,38 @@ export class AsterError extends Error {
   httpStatus: number
   /** The venue's own message, untouched. */
   venueMessage: string
-  constructor(message: string, code: number, httpStatus: number) {
+  /** `Retry-After` of a 429/418 answer, ms, when the venue sent one. */
+  retryAfterMs?: number
+  constructor(
+    message: string,
+    code: number,
+    httpStatus: number,
+    retryAfterMs?: number,
+  ) {
     super(message)
     this.code = code
     this.httpStatus = httpStatus
     this.venueMessage = message
+    this.retryAfterMs = retryAfterMs
   }
+}
+
+/**
+ * Per-request deadline. Below the balancer's 10 s, so a slow venue answer
+ * comes back to us as a timeout we can classify (and, for a placement, look
+ * up) rather than the balancer giving up on the whole call. A placement that
+ * timed out may still have reached the book: it is AMBIGUOUS, never "not
+ * placed".
+ */
+export const ASTER_REQUEST_TIMEOUT_MS = 8_000
+
+/** `Retry-After` header → ms (seconds or an HTTP date). */
+export const parseRetryAfter = (v: string | undefined, now = Date.now()) => {
+  if (!v) return undefined
+  const secs = Number(v)
+  if (Number.isFinite(secs) && secs >= 0) return secs * 1000
+  const at = Date.parse(v)
+  return Number.isFinite(at) ? Math.max(0, at - now) : undefined
 }
 
 export type AsterHttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'
@@ -192,7 +218,11 @@ export type AsterResponse<T> = {
 
 type FetchLike = (
   url: string,
-  init: { method: string; headers: Record<string, string> },
+  init: {
+    method: string
+    headers: Record<string, string>
+    signal?: AbortSignal
+  },
 ) => Promise<{
   status: number
   text: () => Promise<string>
@@ -219,6 +249,7 @@ export class AsterClient {
   private readonly agentKey: string | null
   fetchImpl: FetchLike
   nonce: (signer: string) => Promise<number>
+  timeoutMs = ASTER_REQUEST_TIMEOUT_MS
 
   constructor(opts: AsterClientOptions = {}) {
     const demo = opts.demo ?? isAsterDemo()
@@ -288,17 +319,31 @@ export class AsterClient {
     if (method !== 'GET') {
       headers['Content-Type'] = 'application/x-www-form-urlencoded'
     }
-    let res: Awaited<ReturnType<FetchLike>>
-    try {
-      res = await this.fetchImpl(url, { method, headers })
-    } catch (e) {
-      throw new AsterError(
-        `Aster: fetch failed ${(e as Error)?.message ?? e}`,
-        0,
-        0,
-      )
+    const transportError = (e: unknown) => {
+      const name = (e as Error)?.name
+      // The words "timeout" / "fetch failed" are what main-app reads as
+      // "outcome unknown" (utils/exchange.ts AMBIGUOUS_ORDER_FAILURE_MARKERS).
+      return name === 'TimeoutError' || name === 'AbortError'
+        ? new AsterError(
+            `Aster: request timeout after ${this.timeoutMs} ms, no answer`,
+            0,
+            0,
+          )
+        : new AsterError(
+            `Aster: fetch failed ${(e as Error)?.message ?? e}`,
+            0,
+            0,
+          )
     }
-    const text = await res.text()
+    const signal = AbortSignal.timeout(this.timeoutMs)
+    let res: Awaited<ReturnType<FetchLike>>
+    let text: string
+    try {
+      res = await this.fetchImpl(url, { method, headers, signal })
+      text = await res.text()
+    } catch (e) {
+      throw transportError(e)
+    }
     let body: unknown = text
     try {
       body = text === '' ? null : JSON.parse(text)
@@ -318,8 +363,14 @@ export class AsterClient {
       b.code !== 200 &&
       typeof b.msg === 'string'
     if (res.status >= 400 || hasVenueError) {
+      const retryAfterMs = parseRetryAfter(out['retry-after'])
       if (hasVenueError) {
-        throw new AsterError(`${b.msg}`, b.code as number, res.status)
+        throw new AsterError(
+          `${b.msg}`,
+          b.code as number,
+          res.status,
+          retryAfterMs,
+        )
       }
       throw new AsterError(
         `Aster HTTP ${res.status}${
@@ -327,6 +378,7 @@ export class AsterClient {
         }`,
         res.status,
         res.status,
+        retryAfterMs,
       )
     }
     return { data: body as T, headers: out }

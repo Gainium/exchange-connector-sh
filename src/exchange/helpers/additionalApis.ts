@@ -252,7 +252,7 @@ export const getCandles = (
       )
     case ExchangeEnum.hyperliquid:
       const hyperliquid = new Hyperliquid(Futures.null, '', '', '')
-      return kucoin.getCandles(
+      return hyperliquid.getCandles(
         params.symbol,
         params.type as ExchangeIntervals,
         params.startAt,

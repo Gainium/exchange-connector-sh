@@ -16,6 +16,8 @@ import * as fs from 'fs'
 import * as path from 'path'
 import AsterSpotExchange, {
   ASTER_SPOT_BUILDER_FEE,
+  ASTER_SPOT_TESTNET_BUILDER_FEE,
+  asterSpotBuilderFee,
   ASTER_SPOT_PATHS,
   isAsterSpotListed,
   isAsterSpotSymbolName,
@@ -508,7 +510,7 @@ describe('aster spot: builder approval', () => {
       { 'GET /api/v3/builder': fixture('spot-builder-approved') },
       BUILDER,
     )
-    // testnet caps a spot approval at 0.0001, below our 0.0007: not covered
+    // a testnet-capped approval (0.0001) does not cover the mainnet 0.0007
     const res = await ex.getAffiliate(BUILDER)
     assert.equal(res.status, StatusEnum.ok)
     assert.equal(res.data, false)
@@ -538,6 +540,42 @@ describe('aster spot: builder approval', () => {
     assert.equal(res.status, StatusEnum.notok)
     assert.match(`${res.reason}`, /not supported/)
     assert.equal(calls.length, 0)
+  })
+
+  it('the spot fee follows ASTERENV: 0.0001 on testnet, 0.0007 on mainnet; perps unchanged', async () => {
+    assert.equal(asterSpotBuilderFee(false), ASTER_SPOT_BUILDER_FEE)
+    assert.equal(asterSpotBuilderFee(true), ASTER_SPOT_TESTNET_BUILDER_FEE)
+    const prev = process.env.ASTERENV
+    process.env.ASTERENV = 'demo'
+    try {
+      const mk = (Cls: typeof AsterSpotExchange | typeof AsterExchange) =>
+        new Cls(
+          Cls === AsterExchange ? Futures.usdm : Futures.null,
+          USER,
+          KEY,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          BUILDER,
+        )
+      const spot = mk(AsterSpotExchange)
+      assert.equal(spot.builderParams().feeRate, '0.0001')
+      assert.equal(spot.builderFee, 0.0001)
+      assert.equal(mk(AsterExchange).builderParams().feeRate, '0.00045')
+      // on testnet the captured 0.0001 approval covers our fee
+      const fetchImpl = transport(
+        { 'GET /api/v3/builder': fixture('spot-builder-approved') },
+        [],
+      )
+      spot.client.fetchImpl = fetchImpl
+      let n = 1797260460600000
+      spot.client.nonce = async () => n++
+      assert.equal((await spot.getAffiliate(BUILDER)).data, true)
+    } finally {
+      if (prev === undefined) delete process.env.ASTERENV
+      else process.env.ASTERENV = prev
+    }
   })
 
   it('perps keep their own fee (spot constant does not leak)', () => {

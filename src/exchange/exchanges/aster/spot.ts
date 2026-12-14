@@ -11,7 +11,7 @@ import {
   OrderTypeT,
   PositionSide,
 } from '../../types'
-import { AsterClient, AsterParams } from './asterClient'
+import { AsterClient, AsterParams, isAsterDemo } from './asterClient'
 import AsterExchange, {
   AsterApiPaths,
   AsterSymbol,
@@ -20,12 +20,22 @@ import AsterExchange, {
 import { asterSpotLimit } from './limit'
 
 /**
- * Builder fee we attach to a free user's SPOT orders, as a fraction
- * (0.07 %), the same as Hyperliquid spot. Aster caps a spot builder approval
- * at 1 % on mainnet (docs); testnet caps it at 0.01 %, so on testnet a spot
- * order carrying this fee is refused unless the fee is overridden.
+ * Builder fee we attach to a free user's SPOT orders on mainnet, as a
+ * fraction (0.07 %), the same as Hyperliquid spot. Aster caps a spot builder
+ * approval at 1 % on mainnet (docs).
  */
 export const ASTER_SPOT_BUILDER_FEE = 0.0007
+
+/**
+ * Testnet caps a spot builder approval at 0.01 % (`Exceed max builder fee
+ * rate: 0.0001`), so with `ASTERENV=demo` spot orders carry this instead and
+ * the whole approve → order → fee flow can run on testnet.
+ */
+export const ASTER_SPOT_TESTNET_BUILDER_FEE = 0.0001
+
+/** The spot builder fee for the environment (same switch as the hosts). */
+export const asterSpotBuilderFee = (demo = isAsterDemo()) =>
+  demo ? ASTER_SPOT_TESTNET_BUILDER_FEE : ASTER_SPOT_BUILDER_FEE
 
 export const ASTER_SPOT_PATHS: AsterApiPaths = {
   exchangeInfo: '/api/v3/exchangeInfo',
@@ -72,7 +82,6 @@ export const isAsterSpotListed = (s: AsterSymbol) =>
  * from the one per-agent floor.
  */
 class AsterSpotExchange extends AsterExchange implements Exchange {
-  static SPOT_BUILDER_FEE = ASTER_SPOT_BUILDER_FEE
   /** Signs `/fapi/v3/agent` (the only agent list Aster has). */
   futuresClient: AsterClient
   protected override market = 'spot' as const
@@ -135,7 +144,7 @@ class AsterSpotExchange extends AsterExchange implements Exchange {
   }
 
   protected override get builderFeeRate() {
-    return AsterSpotExchange.SPOT_BUILDER_FEE
+    return asterSpotBuilderFee(this.demo)
   }
 
   /** `GET /api/v3/account` balances, as the venue reports them. */

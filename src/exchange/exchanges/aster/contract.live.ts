@@ -26,7 +26,7 @@ import * as os from 'os'
 import * as path from 'path'
 import AsterExchange, { ASTER_FUTURES_BUILDER_FEE } from './index'
 import AsterSpotExchange, {
-  ASTER_SPOT_BUILDER_FEE,
+  asterSpotBuilderFee,
   isAsterSpotSymbolName,
 } from './spot'
 import { verifyAster } from './verify'
@@ -204,7 +204,7 @@ const mainSpot = async () => {
     await check('builder approval read (GET /api/v3/builder)', async () => {
       assert(builder, 'no builder address configured')
       const covered = ok(await ex.getAffiliate(builder), 'getAffiliate')
-      return `covers ${ASTER_SPOT_BUILDER_FEE}: ${covered}`
+      return `covers ${asterSpotBuilderFee()}: ${covered}`
     })
     await check(
       'nonce: 3 spot + 3 futures clients on one agent, 30 calls',
@@ -333,7 +333,7 @@ const mainSpot = async () => {
         return `${f.length} fills`
       })
       await check(
-        'builder order: 0.0007 over the testnet cap → builder not approved',
+        'builder order: testnet fee (0.0001) accepted → cancelled',
         async () => {
           assert(builder, 'no builder address configured')
           const withCode = new AsterSpotExchange(
@@ -354,18 +354,21 @@ const mainSpot = async () => {
             newClientOrderId: cid(),
             type: 'LIMIT',
           })
-          if (r.status === StatusEnum.ok) {
-            await withCode.cancelOrder({
-              symbol: SPOT_SYMBOL,
-              newClientOrderId: r.data.clientOrderId,
-            })
-            return 'accepted (cap allows 0.0007)'
-          }
+          // Refused only if this account has no spot approval for the
+          // builder: then the reason must be the mapped one.
           assert(
-            `${r.reason}`.startsWith(ASTER_BUILDER_NOT_APPROVED_REASON),
-            `unmapped refusal: ${r.reason}`,
+            r.status === StatusEnum.ok,
+            `${r.reason}${
+              `${r.reason}`.startsWith(ASTER_BUILDER_NOT_APPROVED_REASON)
+                ? ''
+                : ' (UNMAPPED refusal)'
+            }`,
           )
-          return `refused as builder-not-approved: ${r.reason}`
+          await withCode.cancelOrder({
+            symbol: SPOT_SYMBOL,
+            newClientOrderId: r.data.clientOrderId,
+          })
+          return `accepted with feeRate ${withCode.builderParams().feeRate}, cancelled`
         },
       )
     }

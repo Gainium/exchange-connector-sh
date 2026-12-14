@@ -15,12 +15,19 @@
  * 1. **A fee we cannot observe is omitted, never reported as 0.** Callers keep
  *    their existing estimate when the field is absent; a `0` would tell them
  *    the order was free. This is the single most important property here.
- * 2. **Net cost, by the venue's own sign.** OKX and Bitget report a charge as
- *    a NEGATIVE number (money leaving the account) and a rebate as a positive
- *    one. Hyperliquid, Binance, Bybit, KuCoin and Coinbase do the opposite: a
- *    charge is positive and a maker rebate negative. Each caller states which
- *    (`FeeSign`). `feePaid` is the cost, so a rebate on the same order lowers
- *    it, and a currency that nets to a rebate is not a fee and is omitted.
+ * 2. **Net cost, by the venue's own sign — a rebate stays a rebate.** OKX and
+ *    Bitget classic report a charge as a NEGATIVE number (money leaving the
+ *    account) and a rebate as a positive one. Hyperliquid, Binance, Bybit,
+ *    KuCoin, Coinbase and Bitget UTA do the opposite. Each caller states which
+ *    (`FeeSign`). `feePaid` is the signed cost: positive for a charge,
+ *    NEGATIVE for a maker rebate the venue credited. A rebate used to be
+ *    dropped here, and the consumer then booked its stored-rate ESTIMATE — a
+ *    charge — for a fill that had paid the trader.
+ * 2b. **A reported zero is a zero, where the venue really reports one.** Some
+ *    venues send `0` for "not settled yet" or through a deprecated field; others
+ *    state a free fill as `0`. The mapper says which (`FeeZero`, default
+ *    `'omitted'`); only `'reported'` lets an explicit `0` through as
+ *    `feePaid: "0"`. A blank or missing field is never a zero.
  * 3. **The currency is stated, never assumed.** Where the venue names the
  *    currency we pass its ticker through as `feeAsset`. Where the venue names
  *    a side of the pair instead (Kraken's `oflags`), the mapper sets `feeSide`.
@@ -42,6 +49,16 @@ export type OrderFeeFields = {
  */
 export type FeeSign = 'charge-positive' | 'charge-negative'
 
+/**
+ * What an explicit `0` from this venue means (spec 067 §2.3). `'omitted'`: not
+ * a statement (unsettled, or a deprecated field) — report nothing, so the
+ * consumer keeps its estimate. `'reported'`: the venue settled the fill and
+ * says it was free — report `feePaid: "0"`.
+ */
+export type FeeZero = 'reported' | 'omitted'
+
+export type FeeOptions = { zero?: FeeZero }
+
 /** One raw fee line as a venue reported it, before any normalisation. */
 export type RawFeeEntry = {
   /** The venue's own number, signed by the venue's convention (`FeeSign`). */
@@ -52,36 +69,39 @@ export type RawFeeEntry = {
 
 /**
  * The venue's number as a signed cost: positive for a charge, negative for a
- * rebate. `undefined` when there is nothing usable.
- *
- * Zero is excluded on purpose. A venue that has not settled the fee yet
- * reports `0`, and that is indistinguishable from a genuinely free fill; the
- * safe reading of an ambiguous 0 is "not observed", which leaves the caller's
- * estimate in force.
+ * rebate, `0` for an explicit zero. `undefined` when there is nothing usable —
+ * a missing, blank or non-numeric field is "not observed", never a zero.
  */
 function signedCost(
   amount: RawFeeEntry['amount'],
   sign: FeeSign,
 ): number | undefined {
-  const n = Number(amount)
-  if (!Number.isFinite(n) || n === 0) {
+  if (amount === undefined || amount === null || `${amount}`.trim() === '') {
     return undefined
   }
-  return sign === 'charge-negative' ? -n : n
+  const n = Number(amount)
+  if (!Number.isFinite(n)) {
+    return undefined
+  }
+  // `+ 0` turns -0 into 0 so a negated zero never prints as "-0".
+  return (sign === 'charge-negative' ? -n : n) + 0
 }
 
 /**
  * Collapse a venue's fee lines into the `CommonOrder` fee fields.
  *
  * Lines in the same currency are netted (a partially filled order settles fee
- * per trade, and one order can carry both a taker fee and a maker rebate). A
- * currency that nets to zero or less is dropped. Lines in different currencies are kept apart — they cannot be
- * added, and converting them here would mean inventing an FX rate, which is
- * exactly the kind of assumption this whole change exists to remove.
+ * per trade, and one order can carry both a taker fee and a maker rebate, or
+ * OKX's separate `fee` and `rebate` lines). A currency that nets to a rebate is
+ * kept, negative. A currency that nets to exactly zero carries nothing; when
+ * every line does, the order reports `feePaid: "0"` only under
+ * `zero: 'reported'`. Lines in different currencies are kept apart — they
+ * cannot be added, and converting them here would mean inventing an FX rate.
  */
 export function normalizeOrderFees(
   entries: RawFeeEntry[],
   sign: FeeSign,
+  opts: FeeOptions = {},
 ): OrderFeeFields {
   const byAsset = new Map<string, number>()
   for (const entry of entries ?? []) {
@@ -98,9 +118,14 @@ export function normalizeOrderFees(
     }
     byAsset.set(asset, (byAsset.get(asset) ?? 0) + cost)
   }
-  const assets = [...byAsset.entries()].filter(([, amount]) => amount > 0)
+  const assets = [...byAsset.entries()].filter(([, amount]) => amount !== 0)
   if (assets.length === 0) {
-    return {}
+    if (opts.zero !== 'reported' || byAsset.size === 0) {
+      return {}
+    }
+    return byAsset.size === 1
+      ? { feePaid: '0', feeAsset: [...byAsset.keys()][0] }
+      : { feePaid: '0' }
   }
   if (assets.length === 1) {
     const [asset, amount] = assets[0]
@@ -123,8 +148,9 @@ export function normalizeOrderFee(
   amount: RawFeeEntry['amount'],
   asset: RawFeeEntry['asset'],
   sign: FeeSign,
+  opts: FeeOptions = {},
 ): OrderFeeFields {
-  return normalizeOrderFees([{ amount, asset }], sign)
+  return normalizeOrderFees([{ amount, asset }], sign, opts)
 }
 
 /**
@@ -139,9 +165,10 @@ export function normalizeSidedOrderFee(
   amount: RawFeeEntry['amount'],
   feeSide: 'base' | 'quote',
   sign: FeeSign,
+  opts: FeeOptions = {},
 ): { feePaid?: string; feeSide?: 'base' | 'quote' } {
   const cost = signedCost(amount, sign)
-  if (cost === undefined || cost <= 0) {
+  if (cost === undefined || (cost === 0 && opts.zero !== 'reported')) {
     return {}
   }
   return { feePaid: `${cost}`, feeSide }

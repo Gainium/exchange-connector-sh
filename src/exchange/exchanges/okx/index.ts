@@ -42,7 +42,7 @@ import {
   type RestClientOptions,
 } from 'okx-api'
 import limitHelper from './limit'
-import { normalizeOrderFee } from '../../helpers/orderFee'
+import { normalizeOrderFees } from '../../helpers/orderFee'
 import { Logger } from '@nestjs/common'
 import { sleep } from '../../../utils/sleepUtils'
 import { RestClient as OKXOrderRestClient } from '../../../okx-custom/rest-client'
@@ -2221,11 +2221,20 @@ class OKXExchange extends AbstractExchange implements Exchange {
     }
     const size = order.accFillSz || order.fillSz || order.sz
     const price = +(order.avgPx ?? order.px) || +order.px
-    // OKX states the fee it charged on the order itself: `fee` with `feeCcy`
-    // naming the currency. It is reported NEGATIVE for a charge and positive
-    // for a rebate (OKX's sign convention is "effect on the balance"), so a
-    // positive `fee` is a maker rebate and is not reported as a cost.
-    const fee = normalizeOrderFee(order.fee, order.feeCcy, 'charge-negative')
+    // OKX states the fee on the order itself, as balance effects: `fee`/
+    // `feeCcy` (negative = charged) and, for spot and margin, a SEPARATE
+    // `rebate`/`rebateCcy` (positive = credited, "" when none). A maker fill
+    // on a rebate tier reports `fee: "0"` and the credit only in `rebate`, so
+    // both lines are netted into one signed cost (spec 067 §3.1). A filled
+    // order's fee is settled, so its explicit 0 is a free fill (§2.3).
+    const fee = normalizeOrderFees(
+      [
+        { amount: order.fee, asset: order.feeCcy },
+        { amount: order.rebate, asset: order.rebateCcy },
+      ],
+      'charge-negative',
+      { zero: order.state === 'filled' ? 'reported' : 'omitted' },
+    )
     return {
       ...fee,
       symbol: this.clearSymbol(order.instId),

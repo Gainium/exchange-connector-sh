@@ -116,7 +116,8 @@ describe('venue-fee-capture', () => {
   })
 
   describe('OKX', () => {
-    // `fee` + `feeCcy`, negative for a charge.
+    // `fee` + `feeCcy`, negative for a charge; spot `rebate` + `rebateCcy`,
+    // positive for a credit.
     const okx: any = new OkxExchange(undefined as any, '', '', 'pass')
     const okxOrder = (over: Record<string, unknown>) => ({
       instId: 'BTC-USDT',
@@ -141,14 +142,65 @@ describe('venue-fee-capture', () => {
       { feePaid: '0.08', feeAsset: 'USDT' },
     )
     expectFee(
-      'okx reports nothing when the fee is 0',
+      'okx filled order with fee 0 and no rebate is a free fill (spec 067 §2.3)',
       async () => fee(await okx.convertOrder(okxOrder({ fee: '0' }))),
+      { feePaid: '0', feeAsset: 'USDT' },
+    )
+    expectFee(
+      'okx unfilled order with fee 0 reports nothing (fee not settled)',
+      async () =>
+        fee(await okx.convertOrder(okxOrder({ fee: '0', state: 'live' }))),
       {},
     )
     expectFee(
-      'okx positive fee is a rebate, not a charge',
-      async () => fee(await okx.convertOrder(okxOrder({ fee: '0.02' }))),
+      'okx omitted fee reports nothing',
+      async () => fee(await okx.convertOrder(okxOrder({ fee: '' }))),
       {},
+    )
+    expectFee(
+      'okx positive fee is a rebate, booked as a negative cost (spec 067 §2.1)',
+      async () => fee(await okx.convertOrder(okxOrder({ fee: '0.02' }))),
+      { feePaid: '-0.02', feeAsset: 'USDT' },
+    )
+    expectFee(
+      'okx spot maker rebate in the separate rebate field (spec 067 §3.1)',
+      async () =>
+        fee(
+          await okx.convertOrder(
+            okxOrder({ fee: '0', rebate: '0.004', rebateCcy: 'USDT' }),
+          ),
+        ),
+      { feePaid: '-0.004', feeAsset: 'USDT' },
+    )
+    expectFee(
+      'okx charge and rebate in the same currency are netted',
+      async () =>
+        fee(
+          await okx.convertOrder(
+            okxOrder({ fee: '-0.01', rebate: '0.004', rebateCcy: 'USDT' }),
+          ),
+        ),
+      { feePaid: `${0.01 - 0.004}`, feeAsset: 'USDT' },
+    )
+    expectFee(
+      'okx maker sell: charge in quote, rebate in base, kept per asset',
+      async () =>
+        fee(
+          await okx.convertOrder(
+            okxOrder({
+              side: 'sell',
+              fee: '-0.01',
+              rebate: '0.00001',
+              rebateCcy: 'BTC',
+            }),
+          ),
+        ),
+      {
+        feeBreakdown: [
+          { asset: 'USDT', amount: '0.01' },
+          { asset: 'BTC', amount: '-0.00001' },
+        ],
+      },
     )
   })
 
@@ -277,9 +329,9 @@ describe('venue-fee-capture', () => {
       { feePaid: '0.00000744', feeAsset: 'ETH' },
     )
     expectFee(
-      'bitget uta treats a negative feeDetail line as a rebate',
+      'bitget uta books a negative feeDetail line as a rebate (spec 067 §2.1)',
       () => utaOrder([{ feeCoin: 'USDT', fee: '-0.004' }]),
-      {},
+      { feePaid: '-0.004', feeAsset: 'USDT' },
     )
   })
 

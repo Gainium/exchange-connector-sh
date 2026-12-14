@@ -53,8 +53,9 @@ describe('orderFee', () => {
   // 2) Sign. Each venue states its own convention. OKX and Bitget report a
   //    CHARGE as negative (effect on the balance) and a rebate as positive;
   //    Hyperliquid, Binance, Bybit, KuCoin and Coinbase report a charge as
-  //    positive and a rebate as negative. `feePaid` is the net cost, so a
-  //    rebate lowers it and a net rebate is not a fee at all.
+  //    positive and a rebate as negative. `feePaid` is the signed net cost:
+  //    a rebate lowers it, and a net rebate is reported NEGATIVE (spec 067
+  //    §2.1, superseding spec 032 §4.3, which dropped it).
   expect(
     'negative charge becomes the cost',
     normalizeOrderFee(-0.113, 'USDT', 'charge-negative'),
@@ -64,10 +65,38 @@ describe('orderFee', () => {
     },
   )
   expect(
-    'okx positive rebate is not a fee',
+    'okx positive rebate is a negative cost (spec 067 §2.1)',
     normalizeOrderFee('0.02', 'USDT', 'charge-negative'),
-    {},
+    { feePaid: '-0.02', feeAsset: 'USDT' },
   )
+  // OKX spot: the charge in `fee` (<= 0) and the credit in a SEPARATE
+  // `rebate` field (>= 0, "" when none). Both are balance effects, so both are
+  // fed charge-negative and net into one signed cost (spec 067 §3.1).
+  const okxSpot = (fee: string, rebate: string) =>
+    normalizeOrderFees(
+      [
+        { amount: fee, asset: 'USDT' },
+        { amount: rebate, asset: rebate === '' ? '' : 'USDT' },
+      ],
+      'charge-negative',
+      { zero: 'reported' },
+    )
+  expect('okx spot charge only', okxSpot('-0.08', ''), {
+    feePaid: '0.08',
+    feeAsset: 'USDT',
+  })
+  expect('okx spot rebate only (fee 0)', okxSpot('0', '0.004'), {
+    feePaid: '-0.004',
+    feeAsset: 'USDT',
+  })
+  expect('okx spot charge and rebate net', okxSpot('-0.01', '0.004'), {
+    feePaid: `${0.01 - 0.004}`,
+    feeAsset: 'USDT',
+  })
+  expect('okx spot reported zero is a free fill', okxSpot('0', ''), {
+    feePaid: '0',
+    feeAsset: 'USDT',
+  })
   // Hyperliquid fills: `fee` positive for a charge, negative for a maker rebate
   // (taker fills always positive, maker fills on a rebate tier negative).
   const hlFills = (fees: string[]) =>
@@ -79,7 +108,10 @@ describe('orderFee', () => {
     feePaid: '0.1',
     feeAsset: 'USDC',
   })
-  expect('hyperliquid rebate only is not a fee', hlFills(['-0.017784']), {})
+  expect('hyperliquid rebate only is a negative cost', hlFills(['-0.017784']), {
+    feePaid: '-0.017784',
+    feeAsset: 'USDC',
+  })
   expect(
     'hyperliquid fee and rebate on one order net off',
     hlFills(['0.1', '-0.04']),
@@ -89,12 +121,12 @@ describe('orderFee', () => {
     },
   )
   expect(
-    'hyperliquid fills netting to a rebate are not a fee',
+    'mixed-sign fills netting to a rebate stay negative',
     hlFills(['0.01', '-0.04']),
-    {},
+    { feePaid: `${0.01 - 0.04}`, feeAsset: 'USDC' },
   )
   expect(
-    'a currency that nets to a rebate is dropped from a breakdown',
+    'a currency that nets to a rebate stays in a breakdown, negative',
     normalizeOrderFees(
       [
         { amount: '-0.05', asset: 'USDT' },
@@ -103,10 +135,16 @@ describe('orderFee', () => {
       ],
       'charge-positive',
     ),
-    { feePaid: '0.002', feeAsset: 'BNB' },
+    {
+      feeBreakdown: [
+        { asset: 'USDT', amount: `${-0.05 + 0.01}` },
+        { asset: 'BNB', amount: '0.002' },
+      ],
+    },
   )
 
-  // 3) Nothing observable → nothing emitted. Never `{ feePaid: '0' }`.
+  // 3) Nothing observable → nothing emitted. A zero is only a statement under
+  //    `zero: 'reported'` (spec 067 §2.3); the default stays 'omitted'.
   for (const [label, amount] of [
     ['zero', '0'],
     ['zero number', 0],
@@ -136,6 +174,33 @@ describe('orderFee', () => {
       'charge-positive',
     ),
     {},
+  )
+  expect(
+    'reported zero is emitted as 0',
+    normalizeOrderFee('0', 'usdt', 'charge-positive', { zero: 'reported' }),
+    { feePaid: '0', feeAsset: 'USDT' },
+  )
+  expect(
+    'reported negated zero never prints -0',
+    normalizeOrderFee('0', 'USDT', 'charge-negative', { zero: 'reported' }),
+    { feePaid: '0', feeAsset: 'USDT' },
+  )
+  expect(
+    'reported mode still omits a missing fee',
+    normalizeOrderFee('', 'USDT', 'charge-negative', { zero: 'reported' }),
+    {},
+  )
+  expect(
+    'reported mode: lines netting to exactly zero are a free fill',
+    normalizeOrderFees(
+      [
+        { amount: '0.5', asset: 'USDT' },
+        { amount: '-0.5', asset: 'USDT' },
+      ],
+      'charge-positive',
+      { zero: 'reported' },
+    ),
+    { feePaid: '0', feeAsset: 'USDT' },
   )
 
   // 4) Multiple lines in the SAME currency are summed — a partially filled order
@@ -193,9 +258,16 @@ describe('orderFee', () => {
     },
   )
   expect(
-    'sided rebate is not a fee',
+    'sided rebate is a negative cost',
     normalizeSidedOrderFee('-2', 'base', 'charge-positive'),
-    {},
+    { feePaid: '-2', feeSide: 'base' },
+  )
+  expect(
+    'sided reported zero',
+    normalizeSidedOrderFee('0', 'quote', 'charge-positive', {
+      zero: 'reported',
+    }),
+    { feePaid: '0', feeSide: 'quote' },
   )
 
   // 7) Bitget spot `feeDetail`. Sent as a JSON STRING on the wire; mixes a

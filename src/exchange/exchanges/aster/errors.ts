@@ -93,11 +93,26 @@ const SPOT_BUILDER_REFUSAL =
   /builder not found|cannot found builder|fee rate exceeds|bigger than builder/i
 
 /**
+ * The builder wallet itself is short of ASTER (`-1000 Builder address:…
+ * ASTER balance less than 100`, live on spot). It says "balance", which
+ * main-app reads as the USER's insufficient balance; it is ours, so it goes
+ * to the builder class on both markets before any balance wording can leak.
+ */
+const BUILDER_BALANCE_REFUSAL = /builder\b.*\bbalance less than/i
+
+/**
  * Spot's min-order-value refusal (`-5076 Total order value should be more
  * than 5 USDT`) names no filter. main-app reads a min-notional refusal by the
  * word NOTIONAL (Binance's filter name), so the reason carries it and keeps
  * the venue's words in brackets.
  */
+/**
+ * Bracketed note for the builder-wallet-unfunded refusal. Deliberately
+ * without the word "balance" (main-app would read it as the user's).
+ */
+export const ASTER_BUILDER_UNFUNDED_NOTE =
+  'the Gainium builder wallet is not ready on Aster'
+
 export const ASTER_MIN_NOTIONAL_PREFIX =
   'Order value is below the MIN_NOTIONAL minimum'
 
@@ -159,6 +174,12 @@ export const describeAsterRefusal = (
 ): AsterRefusal => {
   const m = `${msg ?? ''}`
   const lower = m.toLowerCase()
+  if (BUILDER_BALANCE_REFUSAL.test(m)) {
+    return {
+      reason: `${ASTER_BUILDER_NOT_APPROVED_REASON} (${ASTER_BUILDER_UNFUNDED_NOTE})`,
+      retry: false,
+    }
+  }
   if (market === 'spot') {
     if (code === -2015) {
       return { reason: ASTER_SPOT_NOT_PERMITTED_REASON, retry: false }
@@ -193,10 +214,14 @@ export const describeAsterRefusal = (
     }
     return { reason: m, retry: false }
   }
-  // -5025 no approval for this builder; -5026 (futures) / -5137 (spot)
-  // approval below our fee rate ("Fee rate bigger than builder maxFeeRate
-  // config."). Same remedy.
-  if (code === -5025 || code === -5026 || code === -5137) {
+  // -5025 no approval for this builder; -5026 (futures) / -5137 (spot, the
+  // only market it was seen on) approval below our fee rate ("Fee rate
+  // bigger than builder maxFeeRate config."). Same remedy.
+  if (
+    code === -5025 ||
+    code === -5026 ||
+    (code === -5137 && market === 'spot')
+  ) {
     return {
       reason: `${ASTER_BUILDER_NOT_APPROVED_REASON} (${m})`,
       retry: false,
@@ -206,7 +231,7 @@ export const describeAsterRefusal = (
     return { reason: ASTER_DEPOSIT_FIRST_REASON, retry: false }
   }
   // Spot min order value ("Total order value should be more than 5 USDT").
-  if (code === -5076) {
+  if (code === -5076 && market === 'spot') {
     return { reason: `${ASTER_MIN_NOTIONAL_PREFIX} (${m})`, retry: false }
   }
   if (code === -4168) {

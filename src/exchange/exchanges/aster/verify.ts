@@ -1,4 +1,10 @@
-import { Futures, StatusEnum, VerifyResponse } from '../../types'
+import {
+  ExchangeEnum,
+  Futures,
+  StatusEnum,
+  TradeTypeEnum,
+  VerifyResponse,
+} from '../../types'
 import AsterExchange from './index'
 import { isAsterAddress, normalizeAsterPrivateKey } from './asterClient'
 import { ASTER_NO_AGENT_REASON } from './errors'
@@ -40,6 +46,20 @@ export const ASTER_AGENT_NOT_FOR_WALLET_REASON = `${ASTER_NO_AGENT_REASON}. If y
  * the agent's own `canSpotTrade` flag from the agent list: Aster lets an
  * agent without it read spot, so only the flag says it can trade.
  */
+/**
+ * Which Aster API a key is verified on. main-app verifies each leg of a
+ * combined "spot & futures" connection with provider `aster` and the leg's
+ * trade type (as for Hyperliquid and Kraken), so the trade type decides; the
+ * perps provider id is always futures.
+ */
+export const asterVerifyMarket = (
+  provider: ExchangeEnum,
+  tradeType?: TradeTypeEnum,
+): 'spot' | 'futures' =>
+  tradeType === TradeTypeEnum.futures || provider === ExchangeEnum.asterUsdm
+    ? 'futures'
+    : 'spot'
+
 export const verifyAster = async (
   key: string,
   secret: string,

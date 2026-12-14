@@ -37,10 +37,18 @@ import limitHelper, { asterSpotLimit } from './limit'
 import {
   ASTER_SPOT_NOT_ALLOWED_REASON,
   ASTER_AGENT_NOT_LISTED_REASON,
+  asterVerifyMarket,
   verifyAster,
 } from './verify'
 import { signAsterMessage, ASTER_TESTNET_CHAIN_ID } from './asterClient'
-import { ExchangeIntervals, Futures, MarginType, StatusEnum } from '../../types'
+import {
+  ExchangeEnum,
+  ExchangeIntervals,
+  Futures,
+  MarginType,
+  StatusEnum,
+  TradeTypeEnum,
+} from '../../types'
 
 const FIX = path.join(__dirname, 'fixtures')
 type Fixture = {
@@ -458,6 +466,77 @@ describe('aster spot: orders', () => {
     assert.equal(res.data?.status, 'NEW')
   })
 
+  it('MARKET read-back is one attempt per read: a transport failure is not retried, NEW handed on', async () => {
+    const { ex, calls } = makeSpot({
+      'POST /api/v3/order': fixture('spot-order-market-new'),
+      'GET /api/v3/order': () => new Error('socket hang up'),
+    })
+    const res = await ex.openOrder({ ...ORDER, type: 'MARKET' })
+    assert.equal(res.status, StatusEnum.ok)
+    assert.equal(res.data?.status, 'NEW')
+    assert.equal(res.data?.executedQty, '0')
+    assert.equal(calls.filter((c) => c.method === 'GET').length, 1)
+  })
+
+  it('MARKET read-back on a rate limit (429): one read, no wait, no limiter penalty', async () => {
+    const penalize = asterSpotLimit.penalize
+    let penalized = 0
+    asterSpotLimit.penalize = (...a: Parameters<typeof penalize>) => {
+      penalized++
+      return penalize(...a)
+    }
+    const { ex, calls } = makeSpot({
+      'POST /api/v3/order': fixture('spot-order-market-new'),
+      'GET /api/v3/order': {
+        status: 429,
+        body: { code: -1003, msg: 'Too many requests' },
+      } as Fixture,
+    })
+    const t0 = Date.now()
+    const res = await ex.openOrder({ ...ORDER, type: 'MARKET' })
+    assert.equal(res.data?.status, 'NEW')
+    assert.equal(calls.filter((c) => c.method === 'GET').length, 1)
+    assert.ok(Date.now() - t0 < 1000)
+    asterSpotLimit.penalize = penalize
+    assert.equal(penalized, 0)
+  })
+
+  it('MARKET read-back is capped in total time: a venue that never answers → NEW, promptly', async () => {
+    const { ex, calls } = makeSpot({
+      'POST /api/v3/order': fixture('spot-order-market-new'),
+    })
+    const post = ex.client.fetchImpl
+    ex.client.fetchImpl = (url, init) =>
+      init.method === 'GET'
+        ? (calls.push({} as never), new Promise(() => undefined))
+        : post(url, init)
+    ex.marketSettleCapMs = 100
+    const t0 = Date.now()
+    const res = await ex.openOrder({ ...ORDER, type: 'MARKET' })
+    const took = Date.now() - t0
+    assert.equal(res.status, StatusEnum.ok)
+    assert.equal(res.data?.status, 'NEW')
+    assert.equal(res.data?.fills, undefined)
+    assert.ok(took < 1000, `took ${took} ms`)
+  })
+
+  it('MARKET read FILLED but the fee read is capped → the real FILLED order, without fee fields', async () => {
+    const { ex } = makeSpot({
+      'POST /api/v3/order': fixture('spot-order-market-new'),
+      'GET /api/v3/order': fixture('spot-order-market-filled'),
+    })
+    const inner = ex.client.fetchImpl
+    ex.client.fetchImpl = (url, init) =>
+      url.includes('/api/v3/userTrades')
+        ? new Promise(() => undefined)
+        : inner(url, init)
+    ex.marketSettleCapMs = 100
+    const res = await ex.openOrder({ ...ORDER, type: 'MARKET' })
+    assert.equal(res.data?.status, 'FILLED')
+    assert.equal(res.data?.executedQty, '16.94')
+    assert.equal(res.data?.fills, undefined)
+  })
+
   it('LIMIT is not read back (NEW is its real state)', async () => {
     const { ex, calls } = makeSpot({
       'POST /api/v3/order': fixture('spot-order-limit-new'),
@@ -607,13 +686,45 @@ describe('aster spot: refusal classes', () => {
     assert.equal(describeAsterRefusal(-2015, m, 401).reason, m)
   })
 
-  it('-5137 is the builder class by code, on spot and perps', () => {
-    const m = 'Fee rate bigger than builder maxFeeRate config.'
+  it('-5137 and -5076 are mapped on spot only; perps keep the venue text', () => {
+    const fee = 'Fee rate bigger than builder maxFeeRate config.'
+    const min = 'Total order value should be more than 5 USDT'
+    const s1 = describeAsterRefusal(-5137, fee, 400, undefined, 'spot')
+    assert.ok(s1.reason.startsWith(ASTER_BUILDER_NOT_APPROVED_REASON))
+    assert.equal(s1.retry, false)
+    assert.ok(
+      describeAsterRefusal(
+        -5076,
+        min,
+        400,
+        undefined,
+        'spot',
+      ).reason.startsWith(ASTER_MIN_NOTIONAL_PREFIX),
+    )
+    assert.equal(describeAsterRefusal(-5137, fee, 400).reason, fee)
+    assert.equal(describeAsterRefusal(-5076, min, 400).reason, min)
+  })
+
+  it('builder wallet short of ASTER (-1000, says "balance") → builder class on both markets, never a user-balance wording', () => {
+    const m =
+      'Builder address:0x000000000000000000000000000000a57e700003 ASTER balance less than 100'
     for (const market of ['spot', 'futures'] as const) {
-      const r = describeAsterRefusal(-5137, m, 400, undefined, market)
+      const r = describeAsterRefusal(-1000, m, 400, undefined, market)
       assert.ok(r.reason.startsWith(ASTER_BUILDER_NOT_APPROVED_REASON))
+      assert.doesNotMatch(r.reason.toLowerCase(), /balance/)
       assert.equal(r.retry, false)
     }
+    // a user's own balance refusal is untouched
+    assert.equal(
+      describeAsterRefusal(
+        -2018,
+        'Balance is insufficient or potential overflow.',
+        400,
+        undefined,
+        'spot',
+      ).reason,
+      'Balance is insufficient or potential overflow.',
+    )
   })
 
   it('Nonce used on spot is retried, as on perps', () => {
@@ -745,6 +856,25 @@ describe('aster spot: agent list and limits', () => {
     await ex.getBalance()
     assert.ok(asterSpotLimit.getUsage()[0].value > 0)
     assert.equal(limitHelper.getUsage()[0].value, 0)
+  })
+})
+
+describe('aster: verify market by trade type', () => {
+  it('a combined add verifies each leg on its own API; the perps id is always futures', () => {
+    assert.equal(
+      asterVerifyMarket(ExchangeEnum.aster, TradeTypeEnum.spot),
+      'spot',
+    )
+    assert.equal(
+      asterVerifyMarket(ExchangeEnum.aster, TradeTypeEnum.futures),
+      'futures',
+    )
+    assert.equal(asterVerifyMarket(ExchangeEnum.aster), 'spot')
+    assert.equal(asterVerifyMarket(ExchangeEnum.asterUsdm), 'futures')
+    assert.equal(
+      asterVerifyMarket(ExchangeEnum.asterUsdm, TradeTypeEnum.spot),
+      'futures',
+    )
   })
 })
 

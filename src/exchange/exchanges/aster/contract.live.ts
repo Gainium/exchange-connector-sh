@@ -310,7 +310,21 @@ const mainSpot = async () => {
           )
           assert(b.status === 'FILLED', `buy status ${b.status}`)
           assert(+b.executedQty > 0, 'buy read back without a fill')
-          assert(b.fills?.[0]?.commissionAsset, 'no fee asset on the buy')
+          // The read-back is capped (~2 s): on a slow link the fee read may
+          // miss it, and the fee then comes with the next order read.
+          const feeFrom = b.fills?.[0]?.commissionAsset
+            ? 'read-back'
+            : 'later read'
+          const bf = b.fills?.[0]?.commissionAsset
+            ? b
+            : ok(
+                await ex.getOrder({
+                  symbol: SPOT_SYMBOL,
+                  newClientOrderId: id,
+                }),
+                'getOrder',
+              )
+          assert(bf.fills?.[0]?.commissionAsset, 'no fee asset on the buy')
           await sleep(1500)
           const bal = ok(await ex.getBalance(), 'balance')
           const held = bal.find((x) => x.asset === 'ASTER')?.free ?? 0
@@ -327,7 +341,7 @@ const mainSpot = async () => {
             'market sell',
           )
           assert(s.status === 'FILLED', `sell status ${s.status}`)
-          return `bought ${b.executedQty} fee ${b.fills?.[0]?.commission ?? '?'} ${b.fills?.[0]?.commissionAsset ?? ''}, sold ${s.executedQty}`
+          return `bought ${b.executedQty} fee ${bf.fills?.[0]?.commission ?? '?'} ${bf.fills?.[0]?.commissionAsset ?? ''} (${feeFrom}), sold ${s.executedQty}`
         },
       )
       await check('account fills attributed to our client ids', async () => {

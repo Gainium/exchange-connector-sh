@@ -6,7 +6,7 @@ import OKX from '../exchanges/okx'
 import Coinbase from '../exchanges/coinbase'
 import Hyperliquid from '../exchanges/hyperliquid'
 import Kraken from '../exchanges/kraken'
-import { verifyAster } from '../exchanges/aster/verify'
+import { asterVerifyMarket, verifyAster } from '../exchanges/aster/verify'
 import {
   BybitHost,
   CoinbaseKeysType,
@@ -525,9 +525,7 @@ const verifyExchange = async (
       key,
       secret,
       undefined,
-      provider === ExchangeEnum.aster || tradeType === TradeTypeEnum.spot
-        ? 'spot'
-        : 'futures',
+      asterVerifyMarket(provider, tradeType),
     )
   }
   return { status: false, reason: 'Exchange not supported' }

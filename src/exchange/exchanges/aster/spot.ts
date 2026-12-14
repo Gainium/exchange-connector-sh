@@ -15,7 +15,9 @@ import {
 import { AsterClient, AsterParams, isAsterDemo } from './asterClient'
 import AsterExchange, {
   AsterApiPaths,
+  AsterOrder,
   AsterSymbol,
+  asterConvertOrder,
   isAsciiSymbol,
 } from './index'
 import { asterSpotLimit } from './limit'
@@ -48,6 +50,7 @@ export const asterSpotBuilderFee = (demo = isAsterDemo()) =>
  */
 export const ASTER_SPOT_MARKET_SETTLE_READS = 4
 export const ASTER_SPOT_MARKET_SETTLE_MS = 250
+export const ASTER_SPOT_MARKET_SETTLE_CAP_MS = 2000
 
 export const ASTER_SPOT_PATHS: AsterApiPaths = {
   exchangeInfo: '/api/v3/exchangeInfo',
@@ -234,6 +237,8 @@ class AsterSpotExchange extends AsterExchange implements Exchange {
 
   /** Pause between settle reads; tests set 0. */
   marketSettleMs = ASTER_SPOT_MARKET_SETTLE_MS
+  /** Total time the read-back may take; past it the placement is handed on. */
+  marketSettleCapMs = ASTER_SPOT_MARKET_SETTLE_CAP_MS
 
   private isWorking(status: string) {
     return status === 'NEW' || status === 'PARTIALLY_FILLED'
@@ -242,25 +247,83 @@ class AsterSpotExchange extends AsterExchange implements Exchange {
   /**
    * Read a just-placed MARKET order back until it is no longer working
    * (see {@link ASTER_SPOT_MARKET_SETTLE_READS}). The read carries the fill
-   * price and the fee from the order's trades. A failed read is not an
-   * error: the placement stands, and the order is reported as placed.
+   * price and the fee from the order's trades.
+   *
+   * Bounded on purpose: each read is ONE signed GET (no retry loop, no rate
+   * limit waits) and the whole read-back stops at
+   * {@link ASTER_SPOT_MARKET_SETTLE_CAP_MS}. The order is already placed; a
+   * slow or refusing venue must not hold the placement answer. On a failed
+   * read or the cap, the placement answer (NEW) is handed on as it is, never
+   * a fill, and the user stream / order poll settle it as any resting order.
    */
   private async settleMarket(
     symbol: string,
     placed: BaseReturn<CommonOrder> & { status: StatusEnum.ok },
   ): Promise<BaseReturn<CommonOrder>> {
+    const deadline = Date.now() + this.marketSettleCapMs
+    const left = () => deadline - Date.now()
     let last: BaseReturn<CommonOrder> = placed
     for (let i = 0; i < ASTER_SPOT_MARKET_SETTLE_READS; i++) {
-      await sleep(this.marketSettleMs)
-      const read = await this.getOrder({
+      // The fill lands ms after the answer (live: ~25 ms): read soon first.
+      const pause = i === 0 ? this.marketSettleMs / 5 : this.marketSettleMs
+      await sleep(Math.min(pause, Math.max(0, left())))
+      if (left() <= 0) break
+      const read = await this.readOnce(
         symbol,
-        newClientOrderId: placed.data.clientOrderId,
-      })
-      if (read.status !== StatusEnum.ok) continue
-      last = read
-      if (!this.isWorking(read.data.status)) break
+        placed.data.clientOrderId,
+        left(),
+      )
+      if (!read) break
+      last = this.returnGood<CommonOrder>(placed.timeProfile)(read)
+      if (!this.isWorking(read.status)) break
     }
     return last
+  }
+
+  /**
+   * One signed order read, then (if it traded) its trades for the fee, each
+   * raced against what is left of `capMs`. Order read failed, refused or
+   * capped → undefined. Fee read failed or capped → the order as read,
+   * without fee fields (the caller keeps its estimate, as in withFees). A
+   * read that loses the race finishes in the background and is dropped.
+   */
+  private async readOnce(
+    symbol: string,
+    clientOrderId: string,
+    capMs: number,
+  ): Promise<CommonOrder | undefined> {
+    const deadline = Date.now() + capMs
+    const order = await this.capped(
+      this.client
+        .signedRequest<AsterOrder>('GET', this.api.order, {
+          symbol,
+          origClientOrderId: clientOrderId,
+        })
+        .then((r) => r.data),
+      deadline - Date.now(),
+    )
+    if (!order) return undefined
+    const withFees = await this.capped(
+      this.withFees(order),
+      deadline - Date.now(),
+    )
+    return withFees ?? asterConvertOrder(order)
+  }
+
+  private async capped<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
+    if (ms <= 0) {
+      p.catch(() => undefined)
+      return undefined
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const cap = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), ms)
+    })
+    try {
+      return await Promise.race([p.catch(() => undefined), cap])
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   /**

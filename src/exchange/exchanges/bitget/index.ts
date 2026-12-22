@@ -84,6 +84,7 @@ import {
 } from './accountFills'
 import { normalizeOrderFee } from '../../helpers/orderFee'
 import { bitgetSpotFeeDetail } from './fees'
+import { logCancelReadBackOpen } from './cancelReadBackLog'
 import { Logger } from '@nestjs/common'
 import { sleep } from '../../../utils/sleepUtils'
 import { keyFingerprint } from '../../../utils/keyFingerprint'
@@ -658,22 +659,38 @@ class BitgetExchange extends AbstractExchange implements Exchange {
     order: { symbol: string; newClientOrderId?: string; orderId?: string },
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<CommonOrder>> {
+    // `utaRequest` hands on only `data`; kept for the diagnostic line below.
+    let sent: Parameters<BitgetOrderClient['cancelOrderV3']>[0]
+    let reply: Awaited<ReturnType<BitgetOrderClient['cancelOrderV3']>>
+    let repliedAt: number
     const cancelled = await this.utaRequest<{ orderId?: string }>(
       'utaCancelOrder',
-      () =>
-        this.orderClient.cancelOrderV3({
+      async () => {
+        sent = {
           category: this.utaCategory(order.symbol),
           ...(order.orderId
             ? { orderId: order.orderId }
             : { clientOid: order.newClientOrderId }),
-        }),
+        }
+        reply = await this.orderClient.cancelOrderV3(sent)
+        repliedAt = Date.now()
+        return reply
+      },
       (data) => data ?? {},
       timeProfile,
     )
     if (cancelled.status === StatusEnum.notok) {
       return cancelled
     }
-    return this.uta_getOrder(order, cancelled.timeProfile)
+    const readBack = await this.uta_getOrder(order, cancelled.timeProfile)
+    logCancelReadBackOpen(
+      '/api/v3/trade/cancel-order',
+      { symbol: order.symbol, ...sent },
+      reply,
+      repliedAt,
+      readBack,
+    )
+    return readBack
   }
 
   async uta_getAllOpenOrders(
@@ -1502,7 +1519,20 @@ class BitgetExchange extends AbstractExchange implements Exchange {
       .then(async (result) => {
         timeProfile = this.endProfilerTime(timeProfile, 'exchange')
         if (result.code === '00000') {
-          return await this.futures_getOrder(order, timeProfile)
+          const repliedAt = Date.now()
+          const readBack = await this.futures_getOrder(order, timeProfile)
+          logCancelReadBackOpen(
+            '/api/v2/mix/order/cancel-order',
+            {
+              symbol: order.symbol,
+              productType,
+              clientOid: order.newClientOrderId,
+            },
+            result,
+            repliedAt,
+            readBack,
+          )
+          return readBack
         }
         return this.handleBitgetErrors(
           this.futures_cancelOrder,
@@ -1544,10 +1574,19 @@ class BitgetExchange extends AbstractExchange implements Exchange {
         timeProfile = this.endProfilerTime(timeProfile, 'exchange')
         if (result.code === '00000') {
           const data = result.data
-          return await this.futures_getOrder(
+          const repliedAt = Date.now()
+          const readBack = await this.futures_getOrder(
             { symbol: order.symbol, newClientOrderId: data.clientOid },
             timeProfile,
           )
+          logCancelReadBackOpen(
+            '/api/v2/mix/order/cancel-order',
+            { symbol: order.symbol, productType, orderId: order.orderId },
+            result,
+            repliedAt,
+            readBack,
+          )
+          return readBack
         }
         return this.handleBitgetErrors(
           this.futures_cancelOrderByOrderIdAndSymbol,
@@ -2763,7 +2802,16 @@ class BitgetExchange extends AbstractExchange implements Exchange {
       .then(async (result) => {
         timeProfile = this.endProfilerTime(timeProfile, 'exchange')
         if (result.code === '00000') {
-          return await this.spot_getOrder(order, timeProfile)
+          const repliedAt = Date.now()
+          const readBack = await this.spot_getOrder(order, timeProfile)
+          logCancelReadBackOpen(
+            '/api/v2/spot/trade/cancel-order',
+            { symbol: order.symbol, clientOid: order.newClientOrderId },
+            result,
+            repliedAt,
+            readBack,
+          )
+          return readBack
         }
         return this.handleBitgetErrors(
           this.spot_cancelOrder,
@@ -2809,10 +2857,19 @@ class BitgetExchange extends AbstractExchange implements Exchange {
         timeProfile = this.endProfilerTime(timeProfile, 'exchange')
         if (result.code === '00000') {
           const data = result.data
-          return await this.spot_getOrder(
+          const repliedAt = Date.now()
+          const readBack = await this.spot_getOrder(
             { symbol: order.symbol, newClientOrderId: data.clientOid },
             timeProfile,
           )
+          logCancelReadBackOpen(
+            '/api/v2/spot/trade/cancel-order',
+            { symbol: order.symbol, orderId: order.orderId },
+            result,
+            repliedAt,
+            readBack,
+          )
+          return readBack
         }
         return this.handleBitgetErrors(
           this.spot_cancelOrderByOrderIdAndSymbol,

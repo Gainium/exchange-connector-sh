@@ -4467,13 +4467,15 @@ class BitgetExchange extends AbstractExchange implements Exchange {
       entryPrice: position.openPriceAvg,
       maxNotional: '',
       positionSide:
-        position.posMode === 'hedge_mode'
-          ? position.holdSide === 'long'
-            ? PositionSide.LONG
-            : PositionSide.SHORT
-          : +position.total > 0
-            ? PositionSide.LONG
-            : PositionSide.SHORT,
+        // `total` is a size, never signed: the direction is `holdSide`, in both
+        // position modes.
+        position.holdSide === 'long'
+          ? PositionSide.LONG
+          : position.holdSide === 'short'
+            ? PositionSide.SHORT
+            : +position.total > 0
+              ? PositionSide.LONG
+              : PositionSide.SHORT,
       positionAmt: position.total,
       notional: '',
       isolatedWallet: '',

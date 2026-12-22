@@ -635,6 +635,11 @@ class OKXExchange extends AbstractExchange implements Exchange {
       return this.errorFutures(timeProfile)
     }
     const allPairs = await this.getAllExchangeInfo()
+    // Without the instrument list every row below would be filtered out and
+    // the answer would read as "nothing open".
+    if (allPairs.status === StatusEnum.notok) {
+      return allPairs
+    }
     const pairs = (allPairs.data ?? []).map((p) => p.pair)
     timeProfile =
       (await this.checkLimits('getPositions', 3000, 5, timeProfile)) ||
@@ -1023,7 +1028,9 @@ class OKXExchange extends AbstractExchange implements Exchange {
       (await this.checkLimits('cancelOrder', 3000, 25, timeProfile)) ||
       timeProfile
     await this.ensureXperpMap(false, order.symbol)
-    const { orderId, symbol } = order
+    const { orderId } = order
+    // The pair name is not the instrument id of a swap (`-SWAP`).
+    const symbol = this.updateSymbol(order.symbol)
     timeProfile = this.startProfilerTime(timeProfile, 'exchange')
     return this.client
       .cancelOrder({
@@ -1042,7 +1049,8 @@ class OKXExchange extends AbstractExchange implements Exchange {
             )) || timeProfile
           timeProfile = this.startProfilerTime(timeProfile, 'exchange')
           const order = await this.client.getOrderDetails({
-            clOrdId: res[0].clOrdId,
+            // An order placed on OKX itself has no client id.
+            ordId: orderId,
             instId: symbol,
           })
           timeProfile = this.endProfilerTime(timeProfile, 'exchange')
@@ -1290,6 +1298,11 @@ class OKXExchange extends AbstractExchange implements Exchange {
     timeProfile = this.getEmptyTimeProfile(),
   ) {
     const allPairs = await this.getAllExchangeInfo()
+    // Without the instrument list every row below would be filtered out and
+    // the answer would read as "nothing open".
+    if (allPairs.status === StatusEnum.notok) {
+      return allPairs
+    }
     const pairs = (allPairs.data ?? []).map((p) => p.pair)
     timeProfile =
       (await this.checkLimits('getOrderList', 3000, 25, timeProfile)) ||

@@ -357,6 +357,8 @@ export type ReturnGood<T> = {
   status: StatusEnum.ok
   data: T
   reason?: null
+  /** Part of the read failed: rows may be missing. Only set when true. */
+  incomplete?: boolean
   usage: ExchangeLimitUsage
   timeProfile: TimeProfile
 }

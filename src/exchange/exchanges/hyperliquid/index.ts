@@ -352,7 +352,7 @@ type RawPerpsMeta = {
   collateralToken?: number
 }
 
-class HyperliquidAssets {
+export class HyperliquidAssets {
   static HyperliquidAssetsInstance: HyperliquidAssets
   static getInstance() {
     if (!HyperliquidAssets.HyperliquidAssetsInstance) {
@@ -2562,6 +2562,7 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
     timeProfile = this.getEmptyTimeProfile(),
   ) {
     let res: CommonOrder[] = []
+    let incomplete = false
     try {
       // Default frontendOpenOrders only returns HL native + spot. Builder
       // dexes need a per-dex call. Only query HL native + dexes this wallet is
@@ -2600,6 +2601,7 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
           Logger.error(
             `Hyperliquid frontendOpenOrders failed for ${dex ?? 'HL native'}: ${(e as Error)?.message ?? e}`,
           )
+          incomplete = true
         }
       }
       timeProfile = this.endProfilerTime(timeProfile, 'exchange')
@@ -2634,6 +2636,7 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
       usage: limitHelper.getUsage(),
       status: StatusEnum.ok as StatusEnum.ok,
       data: returnOrders ? res : res.length,
+      ...(incomplete ? { incomplete } : {}),
     }
   }
 
@@ -2718,6 +2721,7 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
       return this.errorFutures(timeProfile)
     }
     const res: PositionInfo[] = []
+    let incomplete = false
     try {
       // clearinghouseState only returns positions for one dex at a time;
       // enumerate HL native + every builder dex. Calls are serialized
@@ -2754,6 +2758,7 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
             `Hyperliquid clearinghouseState failed for ${dex ?? 'HL native'}: ${(e as Error)?.message ?? e}`,
           )
           states.push(null)
+          incomplete = true
         }
       }
       timeProfile = this.endProfilerTime(timeProfile, 'exchange')
@@ -2772,7 +2777,10 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
       )(new HyperliquidError(e?.body?.msg ?? e.message, 0))
     }
 
-    return this.returnGood<PositionInfo[]>(timeProfile)(res)
+    const answer = this.returnGood<PositionInfo[]>(timeProfile)(res)
+    // One dex did not answer: what is listed is right, what is missing is not
+    // known to be closed.
+    return incomplete ? { ...answer, incomplete } : answer
   }
 
   async getCandles(

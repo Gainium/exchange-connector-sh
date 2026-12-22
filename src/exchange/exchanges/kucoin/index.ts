@@ -693,12 +693,11 @@ class KucoinExchange extends AbstractExchange implements Exchange {
         1,
         timeProfile,
       )) || timeProfile
-    const { orderId, symbol } = order
+    const { orderId } = order
     timeProfile = this.startProfilerTime(timeProfile, 'exchange')
     return this.client
-      .cancelFuturesOrderByClientId({
+      .cancelFuturesOrderByOrderId({
         id: orderId,
-        symbol: this.convertSymbolToKucoin(symbol),
       })
       .then(async (res) => {
         timeProfile = this.endProfilerTime(timeProfile, 'exchange')

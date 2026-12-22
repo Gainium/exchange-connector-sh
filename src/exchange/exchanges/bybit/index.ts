@@ -1132,7 +1132,11 @@ class BybitExchange extends AbstractExchange implements Exchange {
                         ? 0.00000001
                         : parseFloat(d.lotSizeFilter.minOrderQty),
                       maxAmount: parseFloat(d.lotSizeFilter.maxOrderQty),
-                      maxMarketAmount: parseFloat(d.lotSizeFilter.maxOrderQty),
+                      // Contracts take far less in one market order.
+                      maxMarketAmount: parseFloat(
+                        d.lotSizeFilter.maxMktOrderQty ||
+                          d.lotSizeFilter.maxOrderQty,
+                      ),
                       step: inverse
                         ? 0.00000001
                         : parseFloat(d.lotSizeFilter.qtyStep),

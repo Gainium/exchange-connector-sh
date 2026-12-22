@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.33.1] - 2026-12-22
+
+### Fixed
+
+- Bitget one-way positions report their real direction; OKX and Hyperliquid no longer answer "nothing open" when part of a read failed; OKX swap and KuCoin futures orders can be canceled by order id; Bybit contracts state their largest market order
+
 ## [1.33.0] - 2026-12-14
 
 ### Added

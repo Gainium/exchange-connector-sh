@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.33.2] - 2026-12-22
+
+### Added
+
+- Bitget: diagnostic logging only. When Bitget accepts a cancel but the order still reads back as open, the connector now logs Bitget's reply to the cancel next to the status read back. How orders are cancelled is unchanged.
+
 ## [1.33.1] - 2026-12-22
 
 ### Fixed

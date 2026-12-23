@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.33.4] - 2026-12-23
+
+### Fixed
+
+- 3-day and monthly candles are now served for Coinbase, OKX, Bybit, KuCoin, Bitget, Hyperliquid and Kraken, spot and futures. Monthly candles follow UTC calendar months. 6-hour candles now load on Hyperliquid and Kraken futures, and 3-minute, 2-hour and 8-hour candles on Kraken futures.
+
 ## [1.33.3] - 2026-12-23
 
 ### Fixed

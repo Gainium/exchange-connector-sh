@@ -1,5 +1,6 @@
 import { CandleResponse, ExchangeIntervals } from '../../types'
 import { convertNumberToString, round } from '../../../utils/math'
+import { MONTH_STEP_MS, utcMonthStart } from '../../helpers/candleMonth'
 
 /**
  * The ONLY `interval` values Kraken spot `/0/public/OHLC` accepts, in minutes.
@@ -47,6 +48,11 @@ const AGGREGATED_FROM: Partial<
   [ExchangeIntervals.sixH]: { base: 60, target: 360 },
   [ExchangeIntervals.eightH]: { base: 240, target: 480 },
   [ExchangeIntervals.twelveH]: { base: 240, target: 720 },
+  [ExchangeIntervals.threeD]: { base: 1440, target: 4320 },
+  [ExchangeIntervals.oneMonth]: {
+    base: 1440,
+    target: MONTH_STEP_MS / 60_000,
+  },
 }
 
 /** Minutes per bar, for the intervals Kraken serves natively. */
@@ -136,7 +142,7 @@ function decimals(value: string): number {
  * Buckets are anchored on the Unix epoch, not on the caller's `from`: 3m, 2h
  * and 8h all divide 24 h evenly and epoch 0 is a UTC midnight, so these land on
  * the same boundaries every other venue uses. Anchoring on `from` would make
- * the same bar differ per caller.
+ * the same bar differ per caller. `MONTH_STEP_MS` means calendar months.
  *
  * A LEADING partial bucket is dropped — its open/high/low would be missing the
  * start of the bar, which is wrong data rather than late data. A TRAILING
@@ -173,7 +179,10 @@ export function aggregateCandles(
   }
 
   for (const candle of candles) {
-    const start = Math.floor(candle.time / bucketMs) * bucketMs
+    const start =
+      bucketMs === MONTH_STEP_MS
+        ? utcMonthStart(candle.time)
+        : Math.floor(candle.time / bucketMs) * bucketMs
     if (start !== bucketStart) {
       flush()
       bucketStart = start

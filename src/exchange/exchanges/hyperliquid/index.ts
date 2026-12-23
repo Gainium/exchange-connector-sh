@@ -1,4 +1,7 @@
-import AbstractExchange, { type BookTicker, Exchange } from '../../abstractExchange'
+import AbstractExchange, {
+  type BookTicker,
+  Exchange,
+} from '../../abstractExchange'
 import { noBookTicker, toBookTicker } from '../bookTicker'
 import {
   AllPricesResponse,
@@ -26,6 +29,8 @@ import {
   KeyPermissions,
 } from '../../types'
 import * as hl from '@nktkas/hyperliquid'
+import { MONTH_STEP_MS } from '../../helpers/candleMonth'
+import { readMergedCandles } from '../../helpers/mergedCandles'
 import { normalizeOrderFees, type OrderFeeFields } from '../../helpers/orderFee'
 import { collectOrderFills, fillHistoryCovers } from './orderFills'
 import { getWalletAddress } from '@nktkas/hyperliquid/signing'
@@ -1312,6 +1317,33 @@ class HyperliquidMidsCache {
       .catch(() => {})
     void p.then((v) => this.set(key, v)).catch(() => {})
   }
+}
+
+/** Hyperliquid keeps this many bars of a width and returns them all at once. */
+const CANDLE_HISTORY_BARS = 5000
+
+const HOUR_MS = 60 * 60 * 1000
+
+/**
+ * The widths it does not serve, and the one each is merged from (spec 070). It
+ * has a `1M` of its own, but that is a fixed 30 days and not a month.
+ */
+const mergedFrom: Partial<
+  Record<
+    ExchangeIntervals,
+    { base: ExchangeIntervals; step: number; baseStep: number }
+  >
+> = {
+  [ExchangeIntervals.sixH]: {
+    base: ExchangeIntervals.twoH,
+    step: 6 * HOUR_MS,
+    baseStep: 2 * HOUR_MS,
+  },
+  [ExchangeIntervals.oneMonth]: {
+    base: ExchangeIntervals.oneD,
+    step: MONTH_STEP_MS,
+    baseStep: 24 * HOUR_MS,
+  },
 }
 
 class HyperliquidExchange extends AbstractExchange implements Exchange {
@@ -2788,9 +2820,27 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
     interval: ExchangeIntervals,
     from?: number,
     to?: number,
-    _countData?: number,
+    countData?: number,
     timeProfile = this.getEmptyTimeProfile(),
-  ) {
+  ): Promise<BaseReturn<CandleResponse[]>> {
+    const merged = mergedFrom[interval]
+    if (merged) {
+      const { base, step, baseStep } = merged
+      return readMergedCandles({
+        from,
+        to,
+        maxBars: from ? undefined : countData || 200,
+        step,
+        baseStep,
+        pageSize: CANDLE_HISTORY_BARS,
+        heldFrom: Date.now() - (CANDLE_HISTORY_BARS - 1) * baseStep,
+        timeProfile,
+        read: (start, end, profile) =>
+          this.getCandles(symbol, base, start, end, undefined, profile),
+        done: (candles, profile) =>
+          this.returnGood<CandleResponse[]>(profile)(candles),
+      })
+    }
     timeProfile =
       (await this.checkLimits('candleSnapshot', 20, timeProfile)) || timeProfile
     timeProfile = this.startProfilerTime(timeProfile, 'exchange')
@@ -2822,10 +2872,10 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
     return this.infoClient
       .candleSnapshot({
         coin,
-        // Hyperliquid has no 6h and says so itself; the rest it serves.
+        // Every width but the two merged above has the same name here.
         interval: interval as Exclude<
           ExchangeIntervals,
-          ExchangeIntervals.sixH
+          ExchangeIntervals.sixH | ExchangeIntervals.oneMonth
         >,
         startTime: +from,
         endTime: +to,
@@ -2852,7 +2902,7 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
           interval,
           from,
           to,
-          _countData,
+          countData,
           this.endProfilerTime(timeProfile, 'exchange'),
         ),
       )

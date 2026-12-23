@@ -5,12 +5,16 @@ import type {
   Position,
 } from '@gainium/kucoin-api/dist/types'
 import Kucoin from '@gainium/kucoin-api'
-import AbstractExchange, { type BookTicker, Exchange } from '../../abstractExchange'
+import AbstractExchange, {
+  type BookTicker,
+  Exchange,
+} from '../../abstractExchange'
 import { noBookTicker, toBookTicker } from '../bookTicker'
 import limitHelper, { LimitType } from './limit'
 import { exhaustedKucoinReason, noteKucoinAttempt } from './errorOutcome'
 import { normalizeOrderFee, normalizeOrderFees } from '../../helpers/orderFee'
 import { datedDeliveryTime } from '../../helpers/deliveryTime'
+import { MONTH_STEP_MS } from '../../helpers/candleMonth'
 import {
   readMergedCandles,
   unsupportedInterval,
@@ -62,7 +66,8 @@ class KucoinError extends Error {
 const KUCOIN_OPEN_ORDERS_PAGE = 50
 const KUCOIN_OPEN_ORDERS_MAX_PAGES = 10
 
-const intervalMap: { [x in ExchangeIntervals]: string } = {
+/** Spot's own interval names. It has no 3d, which is merged from 1d (spec 070). */
+const intervalMap: Partial<Record<ExchangeIntervals, string>> = {
   '1m': '1min',
   '3m': '3min',
   '5m': '5min',
@@ -76,7 +81,10 @@ const intervalMap: { [x in ExchangeIntervals]: string } = {
   '12h': '12hour',
   '1d': '1day',
   '1w': '1week',
+  // Never sent: spot months are merged (spec 070 §2.4).
+  '1M': '1month',
 }
+/** Seconds. Futures ask for a width by this number. */
 const intervalTimeMap: { [x in ExchangeIntervals]: number } = {
   '1m': 60,
   '3m': 3 * 60,
@@ -90,8 +98,21 @@ const intervalTimeMap: { [x in ExchangeIntervals]: number } = {
   '8h': 8 * 60 * 60,
   '12h': 12 * 60 * 60,
   '1d': 24 * 60 * 60,
+  '3d': 3 * 24 * 60 * 60,
   '1w': 7 * 24 * 60 * 60,
+  // 43200 minutes is KuCoin futures' name for a calendar month.
+  '1M': 30 * 24 * 60 * 60,
 }
+
+/** The widths futures do not serve, and the one each is merged from. */
+const futuresMergedFrom: Partial<Record<ExchangeIntervals, ExchangeIntervals>> =
+  {
+    [ExchangeIntervals.sixH]: ExchangeIntervals.twoH,
+    [ExchangeIntervals.threeD]: ExchangeIntervals.oneD,
+  }
+
+/** Most candles one spot call returns: the NEWEST ones of the range. */
+const SPOT_CANDLE_PAGE_SIZE = 1500
 
 /** Most candles one futures call returns: the OLDEST ones of the range. */
 const FUTURES_CANDLE_PAGE_SIZE = 200
@@ -1093,9 +1114,8 @@ class KucoinExchange extends AbstractExchange implements Exchange {
         return this.returnGood<CandleResponse[]>(timeProfile)([])
       }
     }
-    // Futures have no 6h granularity (spot does); it is merged from 2h (spec
-    // 069).
-    if (interval === ExchangeIntervals.sixH) {
+    const base = futuresMergedFrom[interval]
+    if (base) {
       return readMergedCandles({
         from: options.from,
         to: options.to,
@@ -1103,18 +1123,11 @@ class KucoinExchange extends AbstractExchange implements Exchange {
           ? undefined
           : (!to && countData) || FUTURES_CANDLE_PAGE_SIZE,
         step: intervalTimeMap[interval] * 1000,
-        baseStep: intervalTimeMap[ExchangeIntervals.twoH] * 1000,
+        baseStep: intervalTimeMap[base] * 1000,
         pageSize: FUTURES_CANDLE_PAGE_SIZE,
         timeProfile,
         read: (start, end, profile) =>
-          this.futures_getCandles(
-            symbol,
-            ExchangeIntervals.twoH,
-            start,
-            end,
-            undefined,
-            profile,
-          ),
+          this.futures_getCandles(symbol, base, start, end, undefined, profile),
         done: (candles, profile) =>
           this.returnGood<CandleResponse[]>(profile)(candles),
       })
@@ -2647,9 +2660,35 @@ class KucoinExchange extends AbstractExchange implements Exchange {
     countData?: number,
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<CandleResponse[]>> {
-    const unsupported = unsupportedInterval('KuCoin', interval, intervalMap)
+    const unsupported = unsupportedInterval('KuCoin', interval, intervalTimeMap)
     if (unsupported) {
       return this.returnBad(timeProfile)(unsupported)
+    }
+    // Spot `1month` bars open at 16:00 UTC the day before their label, so
+    // months are merged too (spec 070 §2.4).
+    const monthly = interval === ExchangeIntervals.oneMonth
+    if (monthly || interval === ExchangeIntervals.threeD) {
+      return readMergedCandles({
+        from,
+        to,
+        maxBars: from ? undefined : (!to && countData) || 200,
+        step: monthly ? MONTH_STEP_MS : intervalTimeMap[interval] * 1000,
+        baseStep: intervalTimeMap[ExchangeIntervals.oneD] * 1000,
+        pageSize: SPOT_CANDLE_PAGE_SIZE,
+        timeProfile,
+        read: (start, end, profile) =>
+          this.spot_getCandles(
+            symbol,
+            ExchangeIntervals.oneD,
+            start,
+            // The venue leaves out a bar that opens at `endAt`, in seconds.
+            end + 1000,
+            undefined,
+            profile,
+          ),
+        done: (candles, profile) =>
+          this.returnGood<CandleResponse[]>(profile)(candles),
+      })
     }
     timeProfile =
       (await this.checkLimits(

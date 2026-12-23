@@ -1,4 +1,7 @@
-import AbstractExchange, { type BookTicker, Exchange } from '../../abstractExchange'
+import AbstractExchange, {
+  type BookTicker,
+  Exchange,
+} from '../../abstractExchange'
 import { noBookTicker, toBookTicker } from '../bookTicker'
 import {
   AllPricesResponse,
@@ -42,6 +45,7 @@ import {
   type RestClientOptions,
 } from 'okx-api'
 import limitHelper from './limit'
+import { MONTH_STEP_MS } from '../../helpers/candleMonth'
 import { normalizeOrderFees } from '../../helpers/orderFee'
 import {
   readMergedCandles,
@@ -109,7 +113,9 @@ export const timeIntervalMap = {
   [ExchangeIntervals.eightH]: 8 * 60 * 60 * 1000,
   [ExchangeIntervals.twelveH]: 12 * 60 * 60 * 1000,
   [ExchangeIntervals.oneD]: 24 * 60 * 60 * 1000,
+  [ExchangeIntervals.threeD]: 3 * 24 * 60 * 60 * 1000,
   [ExchangeIntervals.oneW]: 7 * 24 * 60 * 60 * 1000,
+  [ExchangeIntervals.oneMonth]: MONTH_STEP_MS,
 }
 
 /**
@@ -143,7 +149,9 @@ const okxBars: Partial<Record<ExchangeIntervals, string>> = {
   [ExchangeIntervals.sixH]: '6Hutc',
   [ExchangeIntervals.twelveH]: '12Hutc',
   [ExchangeIntervals.oneD]: '1Dutc',
+  [ExchangeIntervals.threeD]: '3Dutc',
   [ExchangeIntervals.oneW]: '1Wutc',
+  [ExchangeIntervals.oneMonth]: '1Mutc',
 }
 
 /**

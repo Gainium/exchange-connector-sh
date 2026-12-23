@@ -7,6 +7,7 @@ import {
   PositionInfo,
   PositionSide,
 } from '../../types'
+import { MONTH_STEP_MS, utcMonthStart } from '../../helpers/candleMonth'
 import { normalizeOrderFees } from '../../helpers/orderFee'
 import { keyFingerprint } from '../../../utils/keyFingerprint'
 
@@ -319,7 +320,7 @@ export const realityBaseInterval = (
     case ExchangeIntervals.sixH:
       return ExchangeIntervals.oneH
     default:
-      // 4h, 8h, 12h, 1d, 1w
+      // 4h, 8h, 12h, 1d, 3d, 1w, 1M
       return ExchangeIntervals.fourH
   }
 }
@@ -372,7 +373,7 @@ const WEEK_ALIGN_MS = 4 * 24 * 60 * 60 * 1000
 
 /**
  * Candles of a finer interval merged into `stepMs` buckets aligned to UTC
- * (weeks to Monday 00:00 UTC). Input need not be sorted or deduplicated;
+ * (weeks to Monday 00:00 UTC, `MONTH_STEP_MS` to calendar months). Input need not be sorted or deduplicated;
  * the last bucket may be partial, as a live candle is.
  *
  * `wholeWindow`: the read is known to start on a bucket boundary, so a first
@@ -392,7 +393,10 @@ export const aggregateCandles = (
     .sort((a, b) => a.time - b.time)
   const buckets = new Map<number, CandleResponse>()
   for (const c of sorted) {
-    const time = Math.floor((c.time - offset) / stepMs) * stepMs + offset
+    const time =
+      stepMs === MONTH_STEP_MS
+        ? utcMonthStart(c.time)
+        : Math.floor((c.time - offset) / stepMs) * stepMs + offset
     const b = buckets.get(time)
     if (!b) {
       buckets.set(time, { ...c, time })

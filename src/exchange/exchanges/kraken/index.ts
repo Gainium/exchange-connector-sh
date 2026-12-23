@@ -55,6 +55,8 @@ import {
   krakenSpotCandleSource,
   krakenSpotWindowIsUnreachable,
 } from './candles'
+import { MONTH_STEP_MS } from '../../helpers/candleMonth'
+import { readMergedCandles } from '../../helpers/mergedCandles'
 import { Logger } from '@nestjs/common'
 import { createHash, randomUUID } from 'crypto'
 import { sleep } from '../../../utils/sleepUtils'
@@ -710,6 +712,53 @@ export function isKrakenPermanentAuthFailure(reason: string): boolean {
     r.includes('unauthorized') ||
     r.includes('insufficient permission')
   )
+}
+
+/** Most candles one futures call returns: the OLDEST ones of the range. */
+const FUTURES_CANDLE_PAGE_SIZE = 2000
+
+const MINUTE_MS = 60 * 1000
+
+/**
+ * The widths Kraken futures refuse, and the one each is merged from (spec 070).
+ * `1M` is not even refused: it is read as `1m`.
+ */
+const futuresMergedFrom: Partial<
+  Record<
+    ExchangeIntervals,
+    { base: ExchangeIntervals; step: number; baseStep: number }
+  >
+> = {
+  [ExchangeIntervals.threeM]: {
+    base: ExchangeIntervals.oneM,
+    step: 3 * MINUTE_MS,
+    baseStep: MINUTE_MS,
+  },
+  [ExchangeIntervals.twoH]: {
+    base: ExchangeIntervals.oneH,
+    step: 120 * MINUTE_MS,
+    baseStep: 60 * MINUTE_MS,
+  },
+  [ExchangeIntervals.sixH]: {
+    base: ExchangeIntervals.oneH,
+    step: 360 * MINUTE_MS,
+    baseStep: 60 * MINUTE_MS,
+  },
+  [ExchangeIntervals.eightH]: {
+    base: ExchangeIntervals.fourH,
+    step: 480 * MINUTE_MS,
+    baseStep: 240 * MINUTE_MS,
+  },
+  [ExchangeIntervals.threeD]: {
+    base: ExchangeIntervals.oneD,
+    step: 4320 * MINUTE_MS,
+    baseStep: 1440 * MINUTE_MS,
+  },
+  [ExchangeIntervals.oneMonth]: {
+    base: ExchangeIntervals.oneD,
+    step: MONTH_STEP_MS,
+    baseStep: 1440 * MINUTE_MS,
+  },
 }
 
 class KrakenExchange extends AbstractExchange implements Exchange {
@@ -5505,6 +5554,24 @@ class KrakenExchange extends AbstractExchange implements Exchange {
     if (this.usdm) {
       if (!this.derivativesClient) {
         return this.errorClient(timeProfile)
+      }
+
+      const merged = futuresMergedFrom[interval]
+      if (merged) {
+        const { base, step, baseStep } = merged
+        return readMergedCandles({
+          from,
+          to,
+          maxBars: from ? undefined : count || 200,
+          step,
+          baseStep,
+          pageSize: FUTURES_CANDLE_PAGE_SIZE,
+          timeProfile,
+          read: (start, end, profile) =>
+            this.getCandles(symbol, base, start, end, undefined, profile),
+          done: (candles, profile) =>
+            this.returnGood<CandleResponse[]>(profile)(candles),
+        })
       }
 
       const krakenSymbol = await this.toKrakenSymbol(symbol)

@@ -71,10 +71,7 @@ import {
 import { datedDeliveryTime } from '../../helpers/deliveryTime'
 import { timeIntervalMap } from '../okx'
 import { unifiedSpendableCap } from './unifiedSpendable'
-import {
-  bybitHistoryWindows,
-  bybitOrderNotFoundReason,
-} from './historyWindows'
+import { bybitHistoryWindows, bybitOrderNotFoundReason } from './historyWindows'
 import {
   BYBIT_FILL_EXEC_TYPES,
   BybitExecution,
@@ -90,7 +87,7 @@ import {
  */
 const CANDLE_PAGE_SIZE = 1000
 
-/** Bybit's own interval names. It has no 8h, which is merged from 4h (spec 069). */
+/** Bybit's own interval names. The widths it lacks are in `mergedFrom`. */
 const bybitIntervals: Partial<Record<ExchangeIntervals, KlineIntervalV3>> = {
   [ExchangeIntervals.oneM]: '1',
   [ExchangeIntervals.threeM]: '3',
@@ -104,6 +101,13 @@ const bybitIntervals: Partial<Record<ExchangeIntervals, KlineIntervalV3>> = {
   [ExchangeIntervals.twelveH]: '720',
   [ExchangeIntervals.oneD]: 'D',
   [ExchangeIntervals.oneW]: 'W',
+  [ExchangeIntervals.oneMonth]: 'M',
+}
+
+/** The widths it does not serve, and the one each is merged from (spec 069). */
+const mergedFrom: Partial<Record<ExchangeIntervals, ExchangeIntervals>> = {
+  [ExchangeIntervals.eightH]: ExchangeIntervals.fourH,
+  [ExchangeIntervals.threeD]: ExchangeIntervals.oneD,
 }
 
 class BybitError extends Error {
@@ -1885,24 +1889,18 @@ class BybitExchange extends AbstractExchange implements Exchange {
     if (unsupported) {
       return this.returnBad(timeProfile)(unsupported)
     }
-    if (interval === ExchangeIntervals.eightH) {
+    const base = mergedFrom[interval]
+    if (base) {
       return readMergedCandles({
         from,
         to,
         maxBars: from && to && !countData ? undefined : countData || 200,
         step: timeIntervalMap[interval],
-        baseStep: timeIntervalMap[ExchangeIntervals.fourH],
+        baseStep: timeIntervalMap[base],
         pageSize: CANDLE_PAGE_SIZE,
         timeProfile,
         read: (start, end, profile) =>
-          this.getCandles(
-            symbol,
-            ExchangeIntervals.fourH,
-            start,
-            end,
-            undefined,
-            profile,
-          ),
+          this.getCandles(symbol, base, start, end, undefined, profile),
         done: (candles, profile) =>
           this.returnGood<CandleResponse[]>(profile)(candles),
       })

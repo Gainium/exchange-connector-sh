@@ -247,7 +247,9 @@ export enum ExchangeIntervals {
   eightH = '8h',
   twelveH = '12h',
   oneD = '1d',
+  threeD = '3d',
   oneW = '1w',
+  oneMonth = '1M',
 }
 
 export type AllPricesResponse = {

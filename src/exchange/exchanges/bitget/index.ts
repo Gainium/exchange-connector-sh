@@ -1,4 +1,7 @@
-import AbstractExchange, { type BookTicker, Exchange } from '../../abstractExchange'
+import AbstractExchange, {
+  type BookTicker,
+  Exchange,
+} from '../../abstractExchange'
 import { noBookTicker, toBookTicker } from '../bookTicker'
 import {
   AllPricesResponse,
@@ -83,7 +86,11 @@ import {
   bitgetFuturesFillToAccountFill,
 } from './accountFills'
 import { normalizeOrderFee } from '../../helpers/orderFee'
-import { unsupportedInterval } from '../../helpers/mergedCandles'
+import { utcMonthStart } from '../../helpers/candleMonth'
+import {
+  readMergedCandles,
+  unsupportedInterval,
+} from '../../helpers/mergedCandles'
 import { bitgetSpotFeeDetail } from './fees'
 import { logCancelReadBackOpen } from './cancelReadBackLog'
 import { Logger } from '@nestjs/common'
@@ -129,27 +136,9 @@ type BitgetSpotGranularity = SpotKlineInterval | '3min'
 const BITGET_FEE_GAP_MAX = 100
 const BITGET_FUTURES_MAX_SPAN_MS = 90 * 24 * 60 * 60 * 1000
 
-/** How far back futures `history-candles` may still hold an unfinished 6h or
- *  12h rollup. About a day was measured (spec 069 §2.1); the rest is margin. */
+/** How long after it closes futures `history-candles` may still hold a 6h, 12h
+ *  or 3d bar unfinished. About a day was measured (spec 069 §2.1); the rest is margin. */
 const BITGET_ROLLUP_LAG_MS = 3 * 24 * 60 * 60 * 1000
-
-/**
- * Monthly bars. `ExchangeIntervals` has no monthly member, but market-archive
- * and the chart ask for `1M` by that string, and every reader below priced
- * its pages with `timeIntervalMap[interval]` — undefined for `1M` — so the
- * window came out NaN and the read returned OK with nothing, on every Bitget
- * market. Months are not a fixed width, so they are read by their own path
- * (`futures_getMonthlyCandles`, and the spot branch in `spot_getCandles`)
- * rather than through the bar-count pagers.
- */
-const BITGET_MONTH = '1M' as ExchangeIntervals
-
-/** Opening of the UTC calendar month containing `t` — what `1Mutc` bars are
- *  stamped with, and the same anchor as Binance's `1M`. */
-const utcMonthStart = (t: number): number => {
-  const d = new Date(t)
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)
-}
 
 type SpotOrderInfoV2 = _SpotOrderInfoV2 & {
   basePrice?: string
@@ -2046,6 +2035,8 @@ class BitgetExchange extends AbstractExchange implements Exchange {
     switch (interval) {
       case ExchangeIntervals.oneW:
         return '1Wutc'
+      case ExchangeIntervals.threeD:
+        return '3Dutc'
       case ExchangeIntervals.oneD:
         return '1Dutc'
       case ExchangeIntervals.twelveH:
@@ -2086,10 +2077,7 @@ class BitgetExchange extends AbstractExchange implements Exchange {
       return this.errorFutures(timeProfile)
     }
 
-    const unsupported =
-      interval === BITGET_MONTH
-        ? undefined
-        : unsupportedInterval('Bitget', interval, timeIntervalMap)
+    const unsupported = unsupportedInterval('Bitget', interval, timeIntervalMap)
     if (unsupported) {
       return this.returnBad(timeProfile)(unsupported)
     }
@@ -2117,7 +2105,7 @@ class BitgetExchange extends AbstractExchange implements Exchange {
       )
     }
 
-    if (interval === BITGET_MONTH) {
+    if (interval === ExchangeIntervals.oneMonth) {
       return this.futures_getMonthlyCandles(symbol, from, to, timeProfile)
     }
 
@@ -2155,14 +2143,18 @@ class BitgetExchange extends AbstractExchange implements Exchange {
     if (from && to && +to <= +from) {
       return this.returnGood<CandleResponse[]>(timeProfile)([])
     }
-    // `history-candles` serves the latest day of 6h and 12h bars flat, before
-    // their rollup is finished; the recent endpoint has them right (spec 069
-    // §4.4). Read first, because the dedup below keeps the first copy.
+    // `history-candles` serves the latest 6h, 12h and 3d bars flat or not at
+    // all, before their rollup is finished; the recent endpoint has them right
+    // (spec 069 §4.4). Read first, because the dedup below keeps the first
+    // copy. `to` may be the open of a 3d bar, three days before it closed.
     const now = Date.now()
+    const threeDay = interval === ExchangeIntervals.threeD
     if (
       (interval === ExchangeIntervals.sixH ||
-        interval === ExchangeIntervals.twelveH) &&
-      +(to || now) > now - BITGET_ROLLUP_LAG_MS
+        interval === ExchangeIntervals.twelveH ||
+        threeDay) &&
+      +(to || now) >
+        now - BITGET_ROLLUP_LAG_MS - (threeDay ? timeIntervalMap[interval] : 0)
     ) {
       try {
         timeProfile =
@@ -2329,7 +2321,7 @@ class BitgetExchange extends AbstractExchange implements Exchange {
       this.handleBitgetErrors<BaseReturn<CandleResponse[]>>(
         this.futures_getCandles,
         symbol,
-        BITGET_MONTH,
+        ExchangeIntervals.oneMonth,
         from,
         to,
         undefined,
@@ -2444,6 +2436,8 @@ class BitgetExchange extends AbstractExchange implements Exchange {
     switch (interval) {
       case ExchangeIntervals.oneW:
         return '1Wutc'
+      case ExchangeIntervals.threeD:
+        return '3Dutc'
       case ExchangeIntervals.oneD:
         return '1Dutc'
       case ExchangeIntervals.twelveH:
@@ -3998,6 +3992,9 @@ class BitgetExchange extends AbstractExchange implements Exchange {
       // `eightH` likewise arrives here as `fourH`.
       case ExchangeIntervals.fourH:
         return 239 * day
+      case ExchangeIntervals.threeD:
+        // At most 100 bars a call, so a longer read loses its head.
+        return 294 * day
       default:
         // 6h / 12h / 1d / 1w — 6Hutc is the shortest at 360d; 1Dutc
         // reaches >1200d and 1Wutc 705d.
@@ -4013,10 +4010,7 @@ class BitgetExchange extends AbstractExchange implements Exchange {
     countData?: number,
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<CandleResponse[]>> {
-    const unsupported =
-      interval === BITGET_MONTH
-        ? undefined
-        : unsupportedInterval('Bitget', interval, timeIntervalMap)
+    const unsupported = unsupportedInterval('Bitget', interval, timeIntervalMap)
     if (unsupported) {
       return this.returnBad(timeProfile)(unsupported)
     }
@@ -4048,7 +4042,7 @@ class BitgetExchange extends AbstractExchange implements Exchange {
     // traded, the forming one included (99 for BTCUSDT, measured 2026-09-24),
     // so one call covers any range and is cut down to it here — the pagers
     // below price their pages by a fixed bar width a month does not have.
-    if (interval === BITGET_MONTH && !reality) {
+    if (interval === ExchangeIntervals.oneMonth && !reality) {
       timeProfile =
         (await this.checkLimits('getSpotCandles', 20, timeProfile)) ||
         timeProfile
@@ -4097,6 +4091,32 @@ class BitgetExchange extends AbstractExchange implements Exchange {
           this.endProfilerTime(timeProfile, 'exchange'),
         )(e)
       }
+    }
+    if (
+      reality &&
+      (interval === ExchangeIntervals.threeD ||
+        interval === ExchangeIntervals.oneMonth)
+    ) {
+      return readMergedCandles({
+        from,
+        to,
+        maxBars: from ? undefined : countData || 200,
+        step: timeIntervalMap[interval],
+        baseStep: timeIntervalMap[ExchangeIntervals.fourH],
+        pageSize: recentMaxSize,
+        timeProfile,
+        read: (start, end, profile) =>
+          this.spot_getCandles(
+            symbol,
+            ExchangeIntervals.fourH,
+            start,
+            end,
+            undefined,
+            profile,
+          ),
+        done: (candles, profile) =>
+          this.returnGood<CandleResponse[]>(profile)(candles),
+      })
     }
     // Reality tokens are served from the few granularities they have; every
     // other pair from the classic set, which has no `2h` and no `8h` (bug
@@ -4292,7 +4312,15 @@ class BitgetExchange extends AbstractExchange implements Exchange {
       // at 200 would waste 5x the calls; striding historic at 1000 would skip
       // bars the 200-capped history endpoint can't return.
       const size = useRecent ? recentMaxSize : historicMaxSize
-      const chunkEnd = Math.min(cursor + size * step, to)
+      const pageEnd = Math.min(cursor + size * step, to)
+      // History leaves out the open bar, and one 3d or 1w page is wide enough
+      // to reach it. Such a page stops where the recent window starts, so the
+      // recent endpoint answers the rest (spec 070 §4.7). The two bars are the
+      // overlap `advanceCursor` needs.
+      const chunkEnd =
+        !useRecent && pageEnd > Date.now() - step
+          ? Math.min(pageEnd, Date.now() - lookbackMs + 2 * step)
+          : pageEnd
 
       try {
         timeProfile =
@@ -4366,6 +4394,7 @@ class BitgetExchange extends AbstractExchange implements Exchange {
           timeProfile = this.endProfilerTime(timeProfile, 'exchange')
           const retryData = retry.data as string[][]
           if (retry.code === '00000' && retryData?.length) {
+            allCandles.push(...(data ?? []).map(mapRow))
             allCandles.push(...retryData.map(mapRow))
             if (!advanceCursor(retryEnd)) {
               break

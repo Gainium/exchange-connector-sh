@@ -383,7 +383,7 @@ describe('spec 069 — candle widths match the request', () => {
   ]
   for (const [venue, make] of UNKNOWN) {
     it(`${venue} answers an unknown interval with an error`, async () => {
-      for (const interval of ['7h', '3d', undefined, 'constructor']) {
+      for (const interval of ['7h', '5d', undefined, 'constructor']) {
         const { ex, log } = make()
         const res = await ex.getCandles('BTC-USDT', interval, T - DAY, T)
         ok(

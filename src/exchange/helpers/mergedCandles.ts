@@ -1,6 +1,7 @@
 import { StatusEnum } from '../types'
 import type { BaseReturn, CandleResponse, TimeProfile } from '../types'
 import { aggregateCandles } from '../exchanges/bitget/uta'
+import { MONTH_STEP_MS, nextUtcMonth, utcMonthStart } from './candleMonth'
 import { pageCandleRange } from './candlePager'
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
@@ -33,11 +34,16 @@ export async function readMergedCandles(input: {
   to?: number
   /** Keep at most this many bars, the newest. Required when `from` is absent. */
   maxBars?: number
-  /** Merged and base bar widths in ms. */
+  /** Merged and base bar widths in ms; `MONTH_STEP_MS` is a calendar month. */
   step: number
   baseStep: number
   /** Most base bars one `read` returns. */
   pageSize: number
+  /**
+   * The oldest base bar the venue still holds opens here. A merged bar that
+   * opens before it has lost its start and is left out (spec 070 §4.4).
+   */
+  heldFrom?: number
   timeProfile: TimeProfile
   /** Base bars opening in `[from, to]`, both ends inclusive. */
   read: (
@@ -50,7 +56,7 @@ export async function readMergedCandles(input: {
     timeProfile: TimeProfile,
   ) => BaseReturn<CandleResponse[]>
 }): Promise<BaseReturn<CandleResponse[]>> {
-  const { step, baseStep, pageSize, read, done } = input
+  const { step, baseStep, pageSize, heldFrom = 0, read, done } = input
   const maxBars = input.maxBars ? +input.maxBars : undefined
   const to = input.to ? +input.to : Date.now()
   const from = Math.max(
@@ -58,7 +64,9 @@ export async function readMergedCandles(input: {
     maxBars ? to - maxBars * step : 0,
   )
   const offset = step === WEEK_MS ? WEEK_OFFSET_MS : 0
-  const bucket = (t: number) => Math.floor((t - offset) / step) * step + offset
+  const monthly = step === MONTH_STEP_MS
+  const bucket = (t: number) =>
+    monthly ? utcMonthStart(t) : Math.floor((t - offset) / step) * step + offset
 
   let timeProfile = input.timeProfile
   let failed: BaseReturn<CandleResponse[]> | undefined
@@ -66,7 +74,7 @@ export async function readMergedCandles(input: {
     const base = await pageCandleRange({
       from: bucket(from),
       // The last base bar to OPEN in the bucket: bounds are inclusive.
-      to: bucket(to) + step - baseStep,
+      to: (monthly ? nextUtcMonth(to) : bucket(to) + step) - baseStep,
       step: baseStep,
       pageSize,
       fetchPage: async (start, end) => {
@@ -80,7 +88,7 @@ export async function readMergedCandles(input: {
       },
     })
     const merged = aggregateCandles(base, step, offset > 0, true).filter(
-      (c) => c.time >= from,
+      (c) => c.time >= from && c.time >= heldFrom,
     )
     return done(maxBars ? merged.slice(-maxBars) : merged, timeProfile)
   } catch (e) {

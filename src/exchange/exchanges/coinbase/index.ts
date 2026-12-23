@@ -1,4 +1,7 @@
-import AbstractExchange, { type BookTicker, Exchange } from '../../abstractExchange'
+import AbstractExchange, {
+  type BookTicker,
+  Exchange,
+} from '../../abstractExchange'
 import { noBookTicker, toBookTicker } from '../bookTicker'
 import {
   AllPricesResponse,
@@ -57,6 +60,7 @@ import {
 } from 'coinbase-advanced-node'
 import limitHelper from './limit'
 import { unstatedOrderFields, unreadableOrderPayload } from './orderPayload'
+import { MONTH_STEP_MS } from '../../helpers/candleMonth'
 import { normalizeSidedOrderFee } from '../../helpers/orderFee'
 import {
   readMergedCandles,
@@ -161,7 +165,9 @@ const intervalLength: Record<ExchangeIntervals, number> = {
   [ExchangeIntervals.eightH]: 8 * 60 * 60 * 1000,
   [ExchangeIntervals.twelveH]: 12 * 60 * 60 * 1000,
   [ExchangeIntervals.oneD]: 24 * 60 * 60 * 1000,
+  [ExchangeIntervals.threeD]: 3 * 24 * 60 * 60 * 1000,
   [ExchangeIntervals.oneW]: 7 * 24 * 60 * 60 * 1000,
+  [ExchangeIntervals.oneMonth]: MONTH_STEP_MS,
 }
 
 /** The widths Coinbase serves itself. */
@@ -182,7 +188,9 @@ const mergedFrom: Partial<Record<ExchangeIntervals, ExchangeIntervals>> = {
   [ExchangeIntervals.threeM]: ExchangeIntervals.oneM,
   [ExchangeIntervals.eightH]: ExchangeIntervals.fourH,
   [ExchangeIntervals.twelveH]: ExchangeIntervals.sixH,
+  [ExchangeIntervals.threeD]: ExchangeIntervals.oneD,
   [ExchangeIntervals.oneW]: ExchangeIntervals.oneD,
+  [ExchangeIntervals.oneMonth]: ExchangeIntervals.oneD,
 }
 
 /** Most candles one call returns. */

@@ -36,6 +36,7 @@ import { sleep } from '../../../utils/sleepUtils'
 import { futuresAssetBalance } from '../binance/futuresBalance'
 import { pooledMarginFromBinance } from '../binance/pooledMargin'
 import { binanceDeliveryTime } from '../../helpers/deliveryTime'
+import { MONTH_STEP_MS } from '../../helpers/candleMonth'
 import { pageCandleRange } from '../../helpers/candlePager'
 import { normalizeOrderFees } from '../../helpers/orderFee'
 import { binanceTradesToAccountFills } from '../binance/accountFills'
@@ -78,7 +79,9 @@ const intervalMs: Record<ExchangeIntervals, number> = {
   [ExchangeIntervals.eightH]: 8 * 3_600_000,
   [ExchangeIntervals.twelveH]: 12 * 3_600_000,
   [ExchangeIntervals.oneD]: 24 * 3_600_000,
+  [ExchangeIntervals.threeD]: 3 * 24 * 3_600_000,
   [ExchangeIntervals.oneW]: 7 * 24 * 3_600_000,
+  [ExchangeIntervals.oneMonth]: MONTH_STEP_MS,
 }
 
 /**

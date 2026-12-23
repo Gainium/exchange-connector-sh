@@ -2822,7 +2822,11 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
     return this.infoClient
       .candleSnapshot({
         coin,
-        interval,
+        // Hyperliquid has no 6h and says so itself; the rest it serves.
+        interval: interval as Exclude<
+          ExchangeIntervals,
+          ExchangeIntervals.sixH
+        >,
         startTime: +from,
         endTime: +to,
       })

@@ -316,9 +316,10 @@ export const realityBaseInterval = (
       return ExchangeIntervals.fifteenM
     case ExchangeIntervals.oneH:
     case ExchangeIntervals.twoH:
+    case ExchangeIntervals.sixH:
       return ExchangeIntervals.oneH
     default:
-      // 4h, 8h, 1d, 1w
+      // 4h, 8h, 12h, 1d, 1w
       return ExchangeIntervals.fourH
   }
 }
@@ -373,11 +374,16 @@ const WEEK_ALIGN_MS = 4 * 24 * 60 * 60 * 1000
  * Candles of a finer interval merged into `stepMs` buckets aligned to UTC
  * (weeks to Monday 00:00 UTC). Input need not be sorted or deduplicated;
  * the last bucket may be partial, as a live candle is.
+ *
+ * `wholeWindow`: the read is known to start on a bucket boundary, so a first
+ * bucket without its first base bar is one where nothing traded in that bar,
+ * not a truncated one, and is kept (spec 069 §2.1).
  */
 export const aggregateCandles = (
   candles: CandleResponse[],
   stepMs: number,
   weekly = false,
+  wholeWindow = false,
 ): CandleResponse[] => {
   const offset = weekly ? WEEK_ALIGN_MS : 0
   const seen = new Set<number>()
@@ -406,7 +412,7 @@ export const aggregateCandles = (
   // written into the archive as permanent history (bug #917, spec 020). An
   // empty result is the honest answer and callers read it as a gap still to
   // fill. Same shape as the sibling helper in `kraken/candles.ts`.
-  if (result.length && sorted[0].time !== result[0].time) {
+  if (!wholeWindow && result.length && sorted[0].time !== result[0].time) {
     result.shift()
   }
   return result

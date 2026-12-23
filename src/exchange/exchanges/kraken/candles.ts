@@ -44,7 +44,9 @@ const AGGREGATED_FROM: Partial<
 > = {
   [ExchangeIntervals.threeM]: { base: 1, target: 3 },
   [ExchangeIntervals.twoH]: { base: 60, target: 120 },
+  [ExchangeIntervals.sixH]: { base: 60, target: 360 },
   [ExchangeIntervals.eightH]: { base: 240, target: 480 },
+  [ExchangeIntervals.twelveH]: { base: 240, target: 720 },
 }
 
 /** Minutes per bar, for the intervals Kraken serves natively. */

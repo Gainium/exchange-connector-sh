@@ -74,7 +74,9 @@ const intervalMs: Record<ExchangeIntervals, number> = {
   [ExchangeIntervals.oneH]: 3_600_000,
   [ExchangeIntervals.twoH]: 2 * 3_600_000,
   [ExchangeIntervals.fourH]: 4 * 3_600_000,
+  [ExchangeIntervals.sixH]: 6 * 3_600_000,
   [ExchangeIntervals.eightH]: 8 * 3_600_000,
+  [ExchangeIntervals.twelveH]: 12 * 3_600_000,
   [ExchangeIntervals.oneD]: 24 * 3_600_000,
   [ExchangeIntervals.oneW]: 7 * 24 * 3_600_000,
 }

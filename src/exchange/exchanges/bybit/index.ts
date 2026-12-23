@@ -64,6 +64,10 @@ import { Logger } from '@nestjs/common'
 import { sleep } from '../../../utils/sleepUtils'
 import { keyFingerprint } from '../../../utils/keyFingerprint'
 import { pageCandleRange } from '../../helpers/candlePager'
+import {
+  readMergedCandles,
+  unsupportedInterval,
+} from '../../helpers/mergedCandles'
 import { datedDeliveryTime } from '../../helpers/deliveryTime'
 import { timeIntervalMap } from '../okx'
 import { unifiedSpendableCap } from './unifiedSpendable'
@@ -85,6 +89,22 @@ import {
  * caller that passes a count relies on getting exactly what it asked for.
  */
 const CANDLE_PAGE_SIZE = 1000
+
+/** Bybit's own interval names. It has no 8h, which is merged from 4h (spec 069). */
+const bybitIntervals: Partial<Record<ExchangeIntervals, KlineIntervalV3>> = {
+  [ExchangeIntervals.oneM]: '1',
+  [ExchangeIntervals.threeM]: '3',
+  [ExchangeIntervals.fiveM]: '5',
+  [ExchangeIntervals.fifteenM]: '15',
+  [ExchangeIntervals.thirtyM]: '30',
+  [ExchangeIntervals.oneH]: '60',
+  [ExchangeIntervals.twoH]: '120',
+  [ExchangeIntervals.fourH]: '240',
+  [ExchangeIntervals.sixH]: '360',
+  [ExchangeIntervals.twelveH]: '720',
+  [ExchangeIntervals.oneD]: 'D',
+  [ExchangeIntervals.oneW]: 'W',
+}
 
 class BybitError extends Error {
   code: number
@@ -1853,32 +1873,6 @@ class BybitExchange extends AbstractExchange implements Exchange {
       )
   }
 
-  private convertInterval(interval: ExchangeIntervals): KlineIntervalV3 {
-    return interval === ExchangeIntervals.eightH
-      ? '360'
-      : interval === ExchangeIntervals.fifteenM
-        ? '15'
-        : interval === ExchangeIntervals.fiveM
-          ? '5'
-          : interval === ExchangeIntervals.fourH
-            ? '240'
-            : interval === ExchangeIntervals.oneD
-              ? 'D'
-              : interval === ExchangeIntervals.oneH
-                ? '60'
-                : interval === ExchangeIntervals.oneM
-                  ? '1'
-                  : interval === ExchangeIntervals.oneW
-                    ? 'W'
-                    : interval === ExchangeIntervals.thirtyM
-                      ? '30'
-                      : interval === ExchangeIntervals.threeM
-                        ? '3'
-                        : interval === ExchangeIntervals.twoH
-                          ? '120'
-                          : '1'
-  }
-
   async getCandles(
     symbol: string,
     interval: ExchangeIntervals,
@@ -1887,6 +1881,32 @@ class BybitExchange extends AbstractExchange implements Exchange {
     countData?: number,
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<CandleResponse[]>> {
+    const unsupported = unsupportedInterval('Bybit', interval, timeIntervalMap)
+    if (unsupported) {
+      return this.returnBad(timeProfile)(unsupported)
+    }
+    if (interval === ExchangeIntervals.eightH) {
+      return readMergedCandles({
+        from,
+        to,
+        maxBars: from && to && !countData ? undefined : countData || 200,
+        step: timeIntervalMap[interval],
+        baseStep: timeIntervalMap[ExchangeIntervals.fourH],
+        pageSize: CANDLE_PAGE_SIZE,
+        timeProfile,
+        read: (start, end, profile) =>
+          this.getCandles(
+            symbol,
+            ExchangeIntervals.fourH,
+            start,
+            end,
+            undefined,
+            profile,
+          ),
+        done: (candles, profile) =>
+          this.returnGood<CandleResponse[]>(profile)(candles),
+      })
+    }
     // A range read with no explicit count walks the venue until the window is
     // covered. Without this the single call below returns one page — the
     // NEWEST 200 bars, because `/v5/market/kline` anchors at `end` — for any
@@ -1916,7 +1936,7 @@ class BybitExchange extends AbstractExchange implements Exchange {
             const res = await this.client.getKline({
               category: this.getCategory() as GetKlineParamsV5['category'],
               symbol,
-              interval: this.convertInterval(interval),
+              interval: bybitIntervals[interval],
               start,
               end,
               limit,
@@ -1955,7 +1975,7 @@ class BybitExchange extends AbstractExchange implements Exchange {
       .getKline({
         category: this.getCategory() as GetKlineParamsV5['category'],
         symbol,
-        interval: this.convertInterval(interval),
+        interval: bybitIntervals[interval],
         start: from,
         end: to,
         limit: countData || 200,

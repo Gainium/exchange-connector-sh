@@ -243,7 +243,9 @@ export enum ExchangeIntervals {
   oneH = '1h',
   twoH = '2h',
   fourH = '4h',
+  sixH = '6h',
   eightH = '8h',
+  twelveH = '12h',
   oneD = '1d',
   oneW = '1w',
 }

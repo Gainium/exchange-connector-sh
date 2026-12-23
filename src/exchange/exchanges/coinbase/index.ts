@@ -40,6 +40,7 @@ import {
   OrderSide,
   OrderConfiguration,
   CandleGranularity,
+  CandleGranularityNumbers,
   OrderType,
   LimitOrderGTC,
   MarketOrder,
@@ -57,6 +58,10 @@ import {
 import limitHelper from './limit'
 import { unstatedOrderFields, unreadableOrderPayload } from './orderPayload'
 import { normalizeSidedOrderFee } from '../../helpers/orderFee'
+import {
+  readMergedCandles,
+  unsupportedInterval,
+} from '../../helpers/mergedCandles'
 import { Logger } from '@nestjs/common'
 import { sleep } from '../../../utils/sleepUtils'
 import { AxiosError } from 'axios'
@@ -133,6 +138,55 @@ const MAX_ORDER_PAGES = 20
 type OrderPageQuery = OrderListQueryParam & { cursor?: string }
 
 class CoinbaseError extends Error {}
+
+/**
+ * Coinbase serves `FOUR_HOUR`, but the SDK's enum predates it. The SDK sizes
+ * its pages from `CandleGranularityNumbers`, so the length is registered there
+ * too; without it every 4h page would have a `NaN` span.
+ */
+const FOUR_HOUR = 'FOUR_HOUR' as CandleGranularity
+;(CandleGranularityNumbers as unknown as Record<string, number>)[FOUR_HOUR] =
+  4 * 60 * 60
+
+const intervalLength: Record<ExchangeIntervals, number> = {
+  [ExchangeIntervals.oneM]: 60 * 1000,
+  [ExchangeIntervals.threeM]: 3 * 60 * 1000,
+  [ExchangeIntervals.fiveM]: 5 * 60 * 1000,
+  [ExchangeIntervals.fifteenM]: 15 * 60 * 1000,
+  [ExchangeIntervals.thirtyM]: 30 * 60 * 1000,
+  [ExchangeIntervals.oneH]: 60 * 60 * 1000,
+  [ExchangeIntervals.twoH]: 2 * 60 * 60 * 1000,
+  [ExchangeIntervals.fourH]: 4 * 60 * 60 * 1000,
+  [ExchangeIntervals.sixH]: 6 * 60 * 60 * 1000,
+  [ExchangeIntervals.eightH]: 8 * 60 * 60 * 1000,
+  [ExchangeIntervals.twelveH]: 12 * 60 * 60 * 1000,
+  [ExchangeIntervals.oneD]: 24 * 60 * 60 * 1000,
+  [ExchangeIntervals.oneW]: 7 * 24 * 60 * 60 * 1000,
+}
+
+/** The widths Coinbase serves itself. */
+const granularities: Partial<Record<ExchangeIntervals, CandleGranularity>> = {
+  [ExchangeIntervals.oneM]: CandleGranularity.ONE_MINUTE,
+  [ExchangeIntervals.fiveM]: CandleGranularity.FIVE_MINUTE,
+  [ExchangeIntervals.fifteenM]: CandleGranularity.FIFTEEN_MINUTE,
+  [ExchangeIntervals.thirtyM]: CandleGranularity.THIRTY_MINUTE,
+  [ExchangeIntervals.oneH]: CandleGranularity.ONE_HOUR,
+  [ExchangeIntervals.twoH]: CandleGranularity.TWO_HOUR,
+  [ExchangeIntervals.fourH]: FOUR_HOUR,
+  [ExchangeIntervals.sixH]: CandleGranularity.SIX_HOUR,
+  [ExchangeIntervals.oneD]: CandleGranularity.ONE_DAY,
+}
+
+/** The widths it does not, and the one each is merged from (spec 069). */
+const mergedFrom: Partial<Record<ExchangeIntervals, ExchangeIntervals>> = {
+  [ExchangeIntervals.threeM]: ExchangeIntervals.oneM,
+  [ExchangeIntervals.eightH]: ExchangeIntervals.fourH,
+  [ExchangeIntervals.twelveH]: ExchangeIntervals.sixH,
+  [ExchangeIntervals.oneW]: ExchangeIntervals.oneD,
+}
+
+/** Most candles one call returns. */
+const CANDLE_PAGE_SIZE = 300
 
 type CoinbaseErrorResponse = {
   error: string
@@ -929,48 +983,6 @@ class CoinbaseExchange extends AbstractExchange implements Exchange {
       })
   }
 
-  private convertInterval(interval: ExchangeIntervals): CandleGranularity {
-    return interval === ExchangeIntervals.eightH
-      ? CandleGranularity.SIX_HOUR
-      : interval === ExchangeIntervals.fifteenM
-        ? CandleGranularity.FIFTEEN_MINUTE
-        : interval === ExchangeIntervals.fiveM
-          ? CandleGranularity.FIVE_MINUTE
-          : interval === ExchangeIntervals.fourH
-            ? CandleGranularity.SIX_HOUR
-            : interval === ExchangeIntervals.oneD
-              ? CandleGranularity.ONE_DAY
-              : interval === ExchangeIntervals.oneH
-                ? CandleGranularity.ONE_HOUR
-                : interval === ExchangeIntervals.oneM
-                  ? CandleGranularity.ONE_MINUTE
-                  : interval === ExchangeIntervals.oneW
-                    ? CandleGranularity.SIX_HOUR
-                    : interval === ExchangeIntervals.thirtyM
-                      ? CandleGranularity.THIRTY_MINUTE
-                      : interval === ExchangeIntervals.threeM
-                        ? CandleGranularity.ONE_MINUTE
-                        : interval === ExchangeIntervals.twoH
-                          ? CandleGranularity.TWO_HOUR
-                          : CandleGranularity.ONE_MINUTE
-  }
-
-  private getIntervalLength(interval: ExchangeIntervals): number {
-    return {
-      [ExchangeIntervals.oneM]: 60 * 1000,
-      [ExchangeIntervals.threeM]: 3 * 60 * 1000,
-      [ExchangeIntervals.fiveM]: 5 * 60 * 1000,
-      [ExchangeIntervals.fifteenM]: 15 * 60 * 1000,
-      [ExchangeIntervals.thirtyM]: 30 * 60 * 1000,
-      [ExchangeIntervals.oneH]: 60 * 60 * 1000,
-      [ExchangeIntervals.twoH]: 2 * 60 * 60 * 1000,
-      [ExchangeIntervals.fourH]: 4 * 60 * 60 * 1000,
-      [ExchangeIntervals.eightH]: 8 * 60 * 60 * 1000,
-      [ExchangeIntervals.oneD]: 24 * 60 * 60 * 1000,
-      [ExchangeIntervals.oneW]: 7 * 24 * 60 * 60 * 1000,
-    }[interval]
-  }
-
   async getCandles(
     symbol: string,
     interval: ExchangeIntervals,
@@ -979,11 +991,16 @@ class CoinbaseExchange extends AbstractExchange implements Exchange {
     countData?: number,
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<CandleResponse[]>> {
-    timeProfile =
-      (await this.checkLimits('private', timeProfile)) || timeProfile
-    this.getClientWithDefaultKeys()
+    const unsupported = unsupportedInterval(
+      'Coinbase',
+      interval,
+      intervalLength,
+    )
+    if (unsupported) {
+      return this.returnBad(timeProfile)(unsupported)
+    }
     if (from && to) {
-      const tick = this.getIntervalLength(interval)
+      const tick = intervalLength[interval]
       const length = Math.floor((+to - +from) / tick)
       if (length > 300) {
         const newTo = +from + 300 * tick
@@ -992,12 +1009,31 @@ class CoinbaseExchange extends AbstractExchange implements Exchange {
         }
       }
     }
+    const base = mergedFrom[interval]
+    if (base) {
+      return readMergedCandles({
+        from,
+        to,
+        maxBars: from ? undefined : CANDLE_PAGE_SIZE,
+        step: intervalLength[interval],
+        baseStep: intervalLength[base],
+        pageSize: CANDLE_PAGE_SIZE,
+        timeProfile,
+        read: (start, end, profile) =>
+          this.getCandles(symbol, base, start, end, undefined, profile),
+        done: (candles, profile) =>
+          this.returnGood<CandleResponse[]>(profile)(candles),
+      })
+    }
+    timeProfile =
+      (await this.checkLimits('private', timeProfile)) || timeProfile
+    this.getClientWithDefaultKeys()
     timeProfile = this.startProfilerTime(timeProfile, 'exchange')
     return this.callWithTimeout<Candle[]>(() =>
       this.client.rest.product.getCandles(symbol, {
         start: from ? Math.floor(from / 1000) : 0,
         end: to ? Math.ceil(to / 1000) : Math.ceil(Date.now() / 1000),
-        granularity: this.convertInterval(interval),
+        granularity: granularities[interval],
       }),
     )
       .then((res) => {

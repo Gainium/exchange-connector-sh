@@ -12,6 +12,10 @@ import { exhaustedKucoinReason, noteKucoinAttempt } from './errorOutcome'
 import { normalizeOrderFee, normalizeOrderFees } from '../../helpers/orderFee'
 import { datedDeliveryTime } from '../../helpers/deliveryTime'
 import {
+  readMergedCandles,
+  unsupportedInterval,
+} from '../../helpers/mergedCandles'
+import {
   BaseReturn,
   CandleResponse,
   FundingRateResponse,
@@ -67,7 +71,9 @@ const intervalMap: { [x in ExchangeIntervals]: string } = {
   '1h': '1hour',
   '2h': '2hour',
   '4h': '4hour',
+  '6h': '6hour',
   '8h': '8hour',
+  '12h': '12hour',
   '1d': '1day',
   '1w': '1week',
 }
@@ -80,10 +86,15 @@ const intervalTimeMap: { [x in ExchangeIntervals]: number } = {
   '1h': 60 * 60,
   '2h': 2 * 60 * 60,
   '4h': 4 * 60 * 60,
+  '6h': 6 * 60 * 60,
   '8h': 8 * 60 * 60,
+  '12h': 12 * 60 * 60,
   '1d': 24 * 60 * 60,
   '1w': 7 * 24 * 60 * 60,
 }
+
+/** Most candles one futures call returns: the OLDEST ones of the range. */
+const FUTURES_CANDLE_PAGE_SIZE = 200
 
 class KucoinExchange extends AbstractExchange implements Exchange {
   /** Kucoin client */
@@ -1056,6 +1067,10 @@ class KucoinExchange extends AbstractExchange implements Exchange {
     countData?: number,
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<CandleResponse[]>> {
+    const unsupported = unsupportedInterval('KuCoin', interval, intervalTimeMap)
+    if (unsupported) {
+      return this.returnBad(timeProfile)(unsupported)
+    }
     const options: {
       symbol: string
       from?: number
@@ -1077,6 +1092,32 @@ class KucoinExchange extends AbstractExchange implements Exchange {
       if (`${options.to}`.length < `${+new Date()}`.length) {
         return this.returnGood<CandleResponse[]>(timeProfile)([])
       }
+    }
+    // Futures have no 6h granularity (spot does); it is merged from 2h (spec
+    // 069).
+    if (interval === ExchangeIntervals.sixH) {
+      return readMergedCandles({
+        from: options.from,
+        to: options.to,
+        maxBars: from
+          ? undefined
+          : (!to && countData) || FUTURES_CANDLE_PAGE_SIZE,
+        step: intervalTimeMap[interval] * 1000,
+        baseStep: intervalTimeMap[ExchangeIntervals.twoH] * 1000,
+        pageSize: FUTURES_CANDLE_PAGE_SIZE,
+        timeProfile,
+        read: (start, end, profile) =>
+          this.futures_getCandles(
+            symbol,
+            ExchangeIntervals.twoH,
+            start,
+            end,
+            undefined,
+            profile,
+          ),
+        done: (candles, profile) =>
+          this.returnGood<CandleResponse[]>(profile)(candles),
+      })
     }
     timeProfile =
       (await this.checkLimits(
@@ -2606,6 +2647,10 @@ class KucoinExchange extends AbstractExchange implements Exchange {
     countData?: number,
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<CandleResponse[]>> {
+    const unsupported = unsupportedInterval('KuCoin', interval, intervalMap)
+    if (unsupported) {
+      return this.returnBad(timeProfile)(unsupported)
+    }
     timeProfile =
       (await this.checkLimits(
         'spot_getCandles',

@@ -43,6 +43,10 @@ import {
 } from 'okx-api'
 import limitHelper from './limit'
 import { normalizeOrderFees } from '../../helpers/orderFee'
+import {
+  readMergedCandles,
+  unsupportedInterval,
+} from '../../helpers/mergedCandles'
 import { Logger } from '@nestjs/common'
 import { sleep } from '../../../utils/sleepUtils'
 import { RestClient as OKXOrderRestClient } from '../../../okx-custom/rest-client'
@@ -101,7 +105,9 @@ export const timeIntervalMap = {
   [ExchangeIntervals.oneH]: 60 * 60 * 1000,
   [ExchangeIntervals.twoH]: 2 * 60 * 60 * 1000,
   [ExchangeIntervals.fourH]: 4 * 60 * 60 * 1000,
+  [ExchangeIntervals.sixH]: 6 * 60 * 60 * 1000,
   [ExchangeIntervals.eightH]: 8 * 60 * 60 * 1000,
+  [ExchangeIntervals.twelveH]: 12 * 60 * 60 * 1000,
   [ExchangeIntervals.oneD]: 24 * 60 * 60 * 1000,
   [ExchangeIntervals.oneW]: 7 * 24 * 60 * 60 * 1000,
 }
@@ -119,6 +125,26 @@ export const timeIntervalMap = {
  * where a limit replaced the requested range.
  */
 const candleMaxSize = 300
+
+/**
+ * OKX's own bar names. 8h is absent because OKX has none; it is merged from 4h
+ * (spec 069). From 6h up the plain names open on UTC+8 boundaries, so the UTC
+ * variants are asked for.
+ */
+const okxBars: Partial<Record<ExchangeIntervals, string>> = {
+  [ExchangeIntervals.oneM]: '1m',
+  [ExchangeIntervals.threeM]: '3m',
+  [ExchangeIntervals.fiveM]: '5m',
+  [ExchangeIntervals.fifteenM]: '15m',
+  [ExchangeIntervals.thirtyM]: '30m',
+  [ExchangeIntervals.oneH]: '1H',
+  [ExchangeIntervals.twoH]: '2H',
+  [ExchangeIntervals.fourH]: '4H',
+  [ExchangeIntervals.sixH]: '6Hutc',
+  [ExchangeIntervals.twelveH]: '12Hutc',
+  [ExchangeIntervals.oneD]: '1Dutc',
+  [ExchangeIntervals.oneW]: '1Wutc',
+}
 
 /**
  * Floor between two X-Perp instrument refreshes triggered by a cache MISS
@@ -1941,32 +1967,6 @@ class OKXExchange extends AbstractExchange implements Exchange {
     return undefined
   }
 
-  private convertInterval(interval: ExchangeIntervals): string {
-    return interval === ExchangeIntervals.eightH
-      ? '4H'
-      : interval === ExchangeIntervals.fifteenM
-        ? '15m'
-        : interval === ExchangeIntervals.fiveM
-          ? '5m'
-          : interval === ExchangeIntervals.fourH
-            ? '4H'
-            : interval === ExchangeIntervals.oneD
-              ? '1Dutc'
-              : interval === ExchangeIntervals.oneH
-                ? '1H'
-                : interval === ExchangeIntervals.oneM
-                  ? '1m'
-                  : interval === ExchangeIntervals.oneW
-                    ? '1Wutc'
-                    : interval === ExchangeIntervals.thirtyM
-                      ? '30m'
-                      : interval === ExchangeIntervals.threeM
-                        ? '3m'
-                        : interval === ExchangeIntervals.twoH
-                          ? '2H'
-                          : '1m'
-  }
-
   async getNewCandles(
     symbol: string,
     interval: ExchangeIntervals,
@@ -2004,7 +2004,7 @@ class OKXExchange extends AbstractExchange implements Exchange {
     return this.client
       .getCandles({
         instId: this.updateSymbol(symbol),
-        bar: this.convertInterval(interval),
+        bar: okxBars[interval],
         before: data.before,
         after: data.after,
         limit: `${candleMaxSize}`,
@@ -2043,6 +2043,33 @@ class OKXExchange extends AbstractExchange implements Exchange {
     countData?: number,
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<CandleResponse[]>> {
+    const unsupported = unsupportedInterval('OKX', interval, timeIntervalMap)
+    if (unsupported) {
+      return this.returnBad(timeProfile)(unsupported)
+    }
+    if (interval === ExchangeIntervals.eightH) {
+      return readMergedCandles({
+        from,
+        to,
+        maxBars: candleMaxSize,
+        step: timeIntervalMap[interval],
+        baseStep: timeIntervalMap[ExchangeIntervals.fourH],
+        pageSize: candleMaxSize,
+        timeProfile,
+        // Both of OKX's bounds are exclusive.
+        read: (start, end, profile) =>
+          this.getCandles(
+            symbol,
+            ExchangeIntervals.fourH,
+            start - 1,
+            end + 1,
+            undefined,
+            profile,
+          ),
+        done: (candles, profile) =>
+          this.returnGood<CandleResponse[]>(profile)(candles),
+      })
+    }
     const date = +new Date()
     if (from && date - from < timeIntervalMap[interval] * 1400) {
       return this.getNewCandles(
@@ -2083,7 +2110,7 @@ class OKXExchange extends AbstractExchange implements Exchange {
     return this.client
       .getHistoricCandles({
         instId: this.updateSymbol(symbol),
-        bar: this.convertInterval(interval),
+        bar: okxBars[interval],
         before: data.before,
         after: data.after,
         limit: `${candleMaxSize}`,

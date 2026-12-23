@@ -83,6 +83,7 @@ import {
   bitgetFuturesFillToAccountFill,
 } from './accountFills'
 import { normalizeOrderFee } from '../../helpers/orderFee'
+import { unsupportedInterval } from '../../helpers/mergedCandles'
 import { bitgetSpotFeeDetail } from './fees'
 import { logCancelReadBackOpen } from './cancelReadBackLog'
 import { Logger } from '@nestjs/common'
@@ -127,6 +128,10 @@ type BitgetSpotGranularity = SpotKlineInterval | '3min'
  */
 const BITGET_FEE_GAP_MAX = 100
 const BITGET_FUTURES_MAX_SPAN_MS = 90 * 24 * 60 * 60 * 1000
+
+/** How far back futures `history-candles` may still hold an unfinished 6h or
+ *  12h rollup. About a day was measured (spec 069 §2.1); the rest is margin. */
+const BITGET_ROLLUP_LAG_MS = 3 * 24 * 60 * 60 * 1000
 
 /**
  * Monthly bars. `ExchangeIntervals` has no monthly member, but market-archive
@@ -2043,6 +2048,10 @@ class BitgetExchange extends AbstractExchange implements Exchange {
         return '1Wutc'
       case ExchangeIntervals.oneD:
         return '1Dutc'
+      case ExchangeIntervals.twelveH:
+        return '12Hutc'
+      case ExchangeIntervals.sixH:
+        return '6Hutc'
       case ExchangeIntervals.fourH:
         return this.futures ? '4H' : '4h'
       case ExchangeIntervals.twoH:
@@ -2075,6 +2084,14 @@ class BitgetExchange extends AbstractExchange implements Exchange {
   ) {
     if (!this.futures) {
       return this.errorFutures(timeProfile)
+    }
+
+    const unsupported =
+      interval === BITGET_MONTH
+        ? undefined
+        : unsupportedInterval('Bitget', interval, timeIntervalMap)
+    if (unsupported) {
+      return this.returnBad(timeProfile)(unsupported)
     }
 
     // No Bitget futures line has an `8h` granularity. Read the base interval
@@ -2124,17 +2141,66 @@ class BitgetExchange extends AbstractExchange implements Exchange {
       BITGET_FUTURES_MAX_SPAN_MS,
     )
     const windowEnd = to
-    if (from && to) {
-      // An empty or inverted range asked for no candles and still does; the
-      // row-count budget it used to be measured against went to zero pages.
-      if (+to <= +from) {
-        return this.returnGood<CandleResponse[]>(timeProfile)([])
+    const allCandles: CandleResponse[] = []
+    const mapRow = (d: string[]): CandleResponse => ({
+      open: d[1],
+      high: d[2],
+      low: d[3],
+      close: d[4],
+      volume: d[6],
+      time: +d[0],
+    })
+    // An empty or inverted range asked for no candles and still does; the
+    // row-count budget it used to be measured against went to zero pages.
+    if (from && to && +to <= +from) {
+      return this.returnGood<CandleResponse[]>(timeProfile)([])
+    }
+    // `history-candles` serves the latest day of 6h and 12h bars flat, before
+    // their rollup is finished; the recent endpoint has them right (spec 069
+    // §4.4). Read first, because the dedup below keeps the first copy.
+    const now = Date.now()
+    if (
+      (interval === ExchangeIntervals.sixH ||
+        interval === ExchangeIntervals.twelveH) &&
+      +(to || now) > now - BITGET_ROLLUP_LAG_MS
+    ) {
+      try {
+        timeProfile =
+          (await this.checkLimits('getFuturesCandles', 20, timeProfile)) ||
+          timeProfile
+        timeProfile = this.startProfilerTime(timeProfile, 'exchange')
+        const result = await this.client.getFuturesCandles({
+          symbol,
+          productType,
+          granularity: this.convertInterval(interval) as FuturesKlineInterval,
+          limit: '100',
+        })
+        timeProfile = this.endProfilerTime(timeProfile, 'exchange')
+        if (result.code !== '00000') {
+          throw new BitgetError(result.msg, +result.code)
+        }
+        allCandles.push(
+          ...(result.data as string[][])
+            .map(mapRow)
+            .filter((c) => c.time >= +(from || 0) && c.time <= +(to || now)),
+        )
+      } catch (e) {
+        return this.handleBitgetErrors(
+          this.futures_getCandles,
+          symbol,
+          interval,
+          from,
+          to,
+          _countData,
+          this.endProfilerTime(timeProfile, 'exchange'),
+        )(e)
       }
+    }
+    if (from && to) {
       if (+to - +from > pageSpan) {
         to = +from + pageSpan
       }
     }
-    const allCandles: CandleResponse[] = []
     for (let attempt = 1; attempt <= maxPages; attempt++) {
       try {
         timeProfile =
@@ -2156,16 +2222,7 @@ class BitgetExchange extends AbstractExchange implements Exchange {
         timeProfile = this.endProfilerTime(timeProfile, 'exchange')
         if (result.code === '00000') {
           const data = result.data as string[][]
-          allCandles.push(
-            ...data.map((d) => ({
-              open: d[1],
-              high: d[2],
-              low: d[3],
-              close: d[4],
-              volume: d[6],
-              time: +d[0],
-            })),
-          )
+          allCandles.push(...data.map(mapRow))
         } else {
           return this.handleBitgetErrors(
             this.futures_getCandles,
@@ -2389,6 +2446,10 @@ class BitgetExchange extends AbstractExchange implements Exchange {
         return '1Wutc'
       case ExchangeIntervals.oneD:
         return '1Dutc'
+      case ExchangeIntervals.twelveH:
+        return '12Hutc'
+      case ExchangeIntervals.sixH:
+        return '6Hutc'
       case ExchangeIntervals.fourH:
         return '4H'
       case ExchangeIntervals.twoH:
@@ -3938,7 +3999,8 @@ class BitgetExchange extends AbstractExchange implements Exchange {
       case ExchangeIntervals.fourH:
         return 239 * day
       default:
-        // 1d / 1w — 1Dutc reaches >1200d and 1Wutc 705d.
+        // 6h / 12h / 1d / 1w — 6Hutc is the shortest at 360d; 1Dutc
+        // reaches >1200d and 1Wutc 705d.
         return 355 * day
     }
   }
@@ -3951,6 +4013,13 @@ class BitgetExchange extends AbstractExchange implements Exchange {
     countData?: number,
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<CandleResponse[]>> {
+    const unsupported =
+      interval === BITGET_MONTH
+        ? undefined
+        : unsupportedInterval('Bitget', interval, timeIntervalMap)
+    if (unsupported) {
+      return this.returnBad(timeProfile)(unsupported)
+    }
     // `from`/`to` are typed `number` and are NOT numbers at runtime: the
     // controller binds them with `@Query` and no transforming pipe is
     // installed, so every read through `GET /candles` delivers the raw query

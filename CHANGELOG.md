@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.33.3] - 2026-12-23
+
+### Fixed
+
+- 6-hour and 12-hour candles are now served for Coinbase, OKX, Bybit, KuCoin and Bitget. Coinbase 3-minute, 4-hour, 8-hour and weekly candles, and OKX and Bybit 8-hour candles, now have the width that was asked for. A timeframe an exchange cannot provide is answered with an error instead of candles of another width.
+
 ## [1.33.2] - 2026-12-22
 
 ### Added

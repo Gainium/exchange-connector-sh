@@ -131,6 +131,8 @@ function futuresStub() {
   ex.checkLimits = async (_m: string, _c?: number, tp?: any) => tp
   ex.calls = 0
   ex.client = {
+    // The recent endpoint adds nothing here (spec 071).
+    getFuturesCandles: async () => ({ code: '00000', msg: '', data: [] }),
     getFuturesHistoricCandles: async (p: any) => {
       ex.calls++
       const start = +p.startTime

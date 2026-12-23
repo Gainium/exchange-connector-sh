@@ -79,6 +79,8 @@ function futuresStub() {
   const ex: any = new BitgetExchange(Futures.usdm, '', '', '')
   ex.checkLimits = async (_m: string, _c?: number, tp?: any) => tp
   ex.client = {
+    // The recent endpoint adds nothing here (spec 071).
+    getFuturesCandles: async () => ({ code: '00000', msg: '', data: [] }),
     getFuturesHistoricCandles: async (p: any) => {
       const start = +p.startTime
       const end = +p.endTime

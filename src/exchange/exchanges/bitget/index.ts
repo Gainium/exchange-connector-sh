@@ -136,8 +136,8 @@ type BitgetSpotGranularity = SpotKlineInterval | '3min'
 const BITGET_FEE_GAP_MAX = 100
 const BITGET_FUTURES_MAX_SPAN_MS = 90 * 24 * 60 * 60 * 1000
 
-/** How long after it closes futures `history-candles` may still hold a 6h, 12h
- *  or 3d bar unfinished. About a day was measured (spec 069 §2.1); the rest is margin. */
+/** How long after it closes futures `history-candles` may still hold a bar
+ *  unfinished. About a day was measured (spec 069 §2.1); the rest is margin. */
 const BITGET_ROLLUP_LAG_MS = 3 * 24 * 60 * 60 * 1000
 
 type SpotOrderInfoV2 = _SpotOrderInfoV2 & {
@@ -2143,19 +2143,20 @@ class BitgetExchange extends AbstractExchange implements Exchange {
     if (from && to && +to <= +from) {
       return this.returnGood<CandleResponse[]>(timeProfile)([])
     }
-    // `history-candles` serves the latest 6h, 12h and 3d bars flat or not at
-    // all, before their rollup is finished; the recent endpoint has them right
-    // (spec 069 §4.4). Read first, because the dedup below keeps the first
-    // copy. `to` may be the open of a 3d bar, three days before it closed.
+    // `history-candles` serves a bar that just closed before its rollup is
+    // finished; the recent endpoint has it right (spec 071). Read first,
+    // because the dedup below keeps the first copy.
     const now = Date.now()
-    const threeDay = interval === ExchangeIntervals.threeD
-    if (
-      (interval === ExchangeIntervals.sixH ||
-        interval === ExchangeIntervals.twelveH ||
-        threeDay) &&
-      +(to || now) >
-        now - BITGET_ROLLUP_LAG_MS - (threeDay ? timeIntervalMap[interval] : 0)
-    ) {
+    const width = timeIntervalMap[interval]
+    // Only 6h, 12h and 3d reads have ever carried the still-forming bar (§4.3).
+    const keepsFormingBar =
+      interval === ExchangeIntervals.sixH ||
+      interval === ExchangeIntervals.twelveH ||
+      interval === ExchangeIntervals.threeD
+    // One bar more than the lag, as `to` may be the open of the last bar.
+    // Asked for 100 bars, so an earlier window would get nothing from it.
+    const recentReach = Math.min(BITGET_ROLLUP_LAG_MS + width, 100 * width)
+    if (+(to || now) > now - recentReach) {
       try {
         timeProfile =
           (await this.checkLimits('getFuturesCandles', 20, timeProfile)) ||
@@ -2174,7 +2175,12 @@ class BitgetExchange extends AbstractExchange implements Exchange {
         allCandles.push(
           ...(result.data as string[][])
             .map(mapRow)
-            .filter((c) => c.time >= +(from || 0) && c.time <= +(to || now)),
+            .filter(
+              (c) =>
+                c.time >= +(from || 0) &&
+                c.time <= +(to || now) &&
+                (keepsFormingBar || c.time + width <= now),
+            ),
         )
       } catch (e) {
         return this.handleBitgetErrors(

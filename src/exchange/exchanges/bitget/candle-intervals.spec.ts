@@ -135,6 +135,8 @@ function stub(futures: Futures) {
   ex.isRealitySymbol = async () => false
 
   ex.client = {
+    // The recent endpoint adds nothing here (spec 071).
+    getFuturesCandles: async () => ({ code: '00000', msg: '', data: [] }),
     getFuturesHistoricCandles: async (p: any) => {
       calls.push({ granularity: p.granularity, limit: +p.limit })
       return serve(

@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.33.6] - 2026-12-24
+
+### Fixed
+
+- Kraken Futures: an order that fills in steps is no longer reported as fully filled while part of it is still open
+
 ## [1.33.5] - 2026-12-23
 
 ### Fixed

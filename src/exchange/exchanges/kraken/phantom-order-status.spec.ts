@@ -156,11 +156,12 @@ describe('kraken phantom-order-status', () => {
   })
 
   // A resting-but-filled order must still derive FILLED (forum #4924).
+  // `quantity` is what is still open (spec 072), so nothing is left here.
   describe('ENTERED_BOOK + fully filled', () => {
     let res: any
     before(async () => {
       const m = makeExchange({
-        order: restingOrder({ filled: 0.0007 }),
+        order: restingOrder({ quantity: 0, filled: 0.0007 }),
         status: 'ENTERED_BOOK',
       })
       res = await m.ex.getOrder({

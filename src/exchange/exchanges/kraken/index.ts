@@ -60,6 +60,7 @@ import { readMergedCandles } from '../../helpers/mergedCandles'
 import { Logger } from '@nestjs/common'
 import { createHash, randomUUID } from 'crypto'
 import { sleep } from '../../../utils/sleepUtils'
+import { round } from '../../../utils/math'
 import { safeStringify } from '../../../utils/redact'
 import {
   FuturesCancelOrderStatus,
@@ -1316,6 +1317,24 @@ class KrakenExchange extends AbstractExchange implements Exchange {
         : 'PARTIALLY_FILLED'
     }
     return mapped
+  }
+
+  /**
+   * Original size of the order in a `/orders/status` element. While the order
+   * is live its `quantity` is what is still OPEN, like `qty` on the
+   * `open_orders` stream, so the size is filled + open. Read as the size
+   * itself, a first fill at least as large as the rest looked like a full one.
+   * A finished order has nothing open, so its two amounts are never added up.
+   */
+  private futures_orderStatusSize(
+    rawStatus: string,
+    quantity: number,
+    filled: number,
+  ): number {
+    const mapped = this.mapOrderStatus(rawStatus)
+    if (mapped === 'CANCELED') return quantity
+    if (mapped === 'FILLED') return Math.max(quantity, filled)
+    return round(quantity + filled, 10)
   }
 
   /**
@@ -3721,6 +3740,12 @@ class KrakenExchange extends AbstractExchange implements Exchange {
           }
 
           const order = orderInfo.order
+          const rawStatus = orderInfo.status || 'NEW'
+          const origQty = this.futures_orderStatusSize(
+            rawStatus,
+            order.quantity || 0,
+            order.filled || 0,
+          )
           const avgFillPrice =
             (order.filled || 0) > 0
               ? await this.futures_getAvgFillPrice(
@@ -3735,12 +3760,12 @@ class KrakenExchange extends AbstractExchange implements Exchange {
               clientOrderId: newClientOrderId,
               price: order.limitPrice,
               avgPrice: avgFillPrice ?? undefined,
-              origQty: order.quantity,
+              origQty,
               executedQty: order.filled,
               status: this.futures_deriveOrderStatus(
-                orderInfo.status || 'NEW',
+                rawStatus,
                 order.filled || 0,
-                order.quantity || 0,
+                origQty,
               ),
               type: order.type || 'lmt',
               side: order.side || 'buy',

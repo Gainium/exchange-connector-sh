@@ -11,6 +11,7 @@ import type {
   FreeAsset,
   RawBalanceRow,
   AccountLogEntry,
+  VenueAccount,
   OrderTypes,
   OrderTypeT,
   ReturnBad,
@@ -58,6 +59,11 @@ export interface Exchange {
     beforeMs?: number,
     count?: number,
   ): Promise<BaseReturn<AccountLogEntry[]>>
+
+  getVenueAccount(
+    symbol?: string,
+    side?: string,
+  ): Promise<BaseReturn<VenueAccount>>
 
   getSharedWallet(): Promise<BaseReturn<boolean | null>>
 
@@ -494,6 +500,21 @@ abstract class AbsctractExchange implements Exchange {
       this.getEmptyTimeProfile(),
       [],
     )(new Error('Account log is not available for this exchange'))
+  }
+
+  /**
+   * The unified account as the venue reports it (margin mode, wallet figures,
+   * spot order limit, open linear positions): a read-only diagnostic, not a
+   * sizing input. Only Bybit answers; every other venue answers NOTOK.
+   */
+  async getVenueAccount(
+    _symbol?: string,
+    _side?: string,
+  ): Promise<BaseReturn<VenueAccount>> {
+    return this.returnBad(
+      this.getEmptyTimeProfile(),
+      [],
+    )(new Error('Venue account read is not available for this exchange'))
   }
 
   /**

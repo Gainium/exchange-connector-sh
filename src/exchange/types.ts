@@ -398,6 +398,54 @@ export type RawBalanceRow = {
   hold_trade: string
 }
 
+/** One open linear position as the venue reported it (spec 073). */
+export type VenueAccountPosition = {
+  symbol: string
+  settleCoin: string
+  side: string | null
+  size: string | null
+  positionIdx: number
+  positionStatus: string | null
+  avgPrice: string | null
+  positionValue: string | null
+  markPrice: string | null
+  liqPrice: string | null
+  leverage: string | null
+  unrealisedPnl: string | null
+  createdTime: string | null
+  updatedTime: string | null
+}
+
+/**
+ * A unified account as the venue reported it: read-only, stored nowhere. Only
+ * Bybit answers. Figures are the venue's decimal strings; null = not given,
+ * which is not zero. It never carries a credential.
+ */
+export type VenueAccount = {
+  /** When the read finished, ms. */
+  time: number
+  marginMode: string | null
+  unifiedMarginStatus: number | null
+  totalAvailableBalance: string | null
+  usdt: {
+    walletBalance: string | null
+    equity: string | null
+    unrealisedPnl: string | null
+    spotBorrow: string | null
+    locked: string | null
+  } | null
+  /** What the venue would accept as a spot order for this symbol and side. */
+  spotLimit: {
+    symbol: string | null
+    side: string | null
+    /** Excludes anything that could be borrowed. */
+    spotMaxTradeAmount: string | null
+    /** Includes it when spot margin is on. */
+    maxTradeAmount: string | null
+  }
+  positions: VenueAccountPosition[]
+}
+
 /**
  * One account-log entry as the venue booked it — fee, realised P&L and price
  * of a fill, liquidation, funding or transfer. Only Kraken Futures answers.

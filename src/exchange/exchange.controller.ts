@@ -372,6 +372,19 @@ export class ExchangeController {
     )
   }
 
+  /**
+   * The unified account as the venue reports it, for one spot symbol and side
+   * (spec 073). Read-only diagnostic; only Bybit answers.
+   */
+  @Get('/venueAccount')
+  async getVenueAccount(
+    @Headers() headers: AuthData,
+    @Query('symbol') symbol?: string,
+    @Query('side') side?: string,
+  ) {
+    return this.exchangeService.getVenueAccount(headers, symbol, side)
+  }
+
   @Get('/accountType')
   async accountType(@Headers() headers: AuthData) {
     const result = await this.exchangeService.accountType(headers)

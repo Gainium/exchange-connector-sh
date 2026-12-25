@@ -15,6 +15,7 @@ import {
   FreeAsset,
   RawBalanceRow,
   AccountLogEntry,
+  VenueAccount,
   UserFee,
   MarginType,
   TradeTypeEnum,
@@ -466,6 +467,24 @@ export class ExchangeService {
       auth.bybithost,
       auth.subaccount,
     ).getAccountLog(beforeMs, count)
+  }
+
+  getVenueAccount(
+    auth: AuthData,
+    symbol?: string,
+    side?: string,
+  ): Promise<BaseReturn<VenueAccount>> {
+    return this.getExchange(
+      auth.exchange,
+      auth.key,
+      auth.secret,
+      auth.passphrase,
+      auth.keystype,
+      auth.okxsource,
+      auth.code,
+      auth.bybithost,
+      auth.subaccount,
+    ).getVenueAccount(symbol, side)
   }
 
   verifyUser(

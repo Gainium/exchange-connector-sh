@@ -30,6 +30,8 @@ import {
   BybitHost,
   bybitHostMap,
   KeyPermissions,
+  VenueAccount,
+  VenueAccountPosition,
 } from '../../types'
 import {
   parseBybitApiKey,
@@ -71,6 +73,13 @@ import {
 import { datedDeliveryTime } from '../../helpers/deliveryTime'
 import { timeIntervalMap } from '../okx'
 import { unifiedSpendableCap } from './unifiedSpendable'
+import {
+  VENUE_ACCOUNT_SETTLE_COINS,
+  venueAccountPositions,
+  venueAccountRequest,
+  venueAccountSpotLimit,
+  venueAccountUsdt,
+} from './venueAccount'
 import { bybitHistoryWindows, bybitOrderNotFoundReason } from './historyWindows'
 import {
   BYBIT_FILL_EXEC_TYPES,
@@ -1394,6 +1403,93 @@ class BybitExchange extends AbstractExchange implements Exchange {
           this.endProfilerTime(timeProfile, 'exchange'),
         ),
       )
+  }
+
+  /**
+   * The unified account as Bybit reports it, for one spot symbol and side
+   * (spec 073). Read calls only. Any call that fails fails the whole read, with
+   * the call named in the reason, so a partial answer never looks complete.
+   */
+  override async getVenueAccount(
+    symbol?: string,
+    side?: string,
+    timeProfile = this.getEmptyTimeProfile(),
+  ): Promise<BaseReturn<VenueAccount>> {
+    const asked = venueAccountRequest(symbol, side)
+    if (!asked) {
+      return this.returnBad(
+        timeProfile,
+        [],
+      )(new Error('A spot symbol and a side (Buy or Sell) are required'))
+    }
+    let step = ''
+    const read = async <T>(
+      name: string,
+      call: () => Promise<{ retCode: number; retMsg: string; result: T }>,
+    ) => {
+      step = name
+      await this.checkLimits(name, 'get')
+      const res = await call()
+      if (res.retCode !== 0) {
+        throw new BybitError(res.retMsg, res.retCode)
+      }
+      return res
+    }
+    timeProfile = this.startProfilerTime(timeProfile, 'exchange')
+    try {
+      const { result: info } = await read('getAccountInfo', () =>
+        this.client.getAccountInfo(),
+      )
+      const { result: wallet } = await read('getWalletBalance', () =>
+        this.client.getWalletBalance({ accountType: 'UNIFIED', coin: 'USDT' }),
+      )
+      const account = wallet.list?.find((a) => a.accountType === 'UNIFIED')
+      if (!account) {
+        throw new BybitError('No unified account returned', -1)
+      }
+      const { result: limit } = await read('getSpotBorrowCheck', () =>
+        this.client.getSpotBorrowCheck(asked.symbol, asked.side),
+      )
+      const positions: VenueAccountPosition[] = []
+      for (const settleCoin of VENUE_ACCOUNT_SETTLE_COINS) {
+        const pages = await this.readAllPages((cursor) =>
+          read('getPositionInfo', () =>
+            this.client.getPositionInfo({
+              category: 'linear',
+              limit: 200,
+              settleCoin,
+              ...(cursor ? { cursor } : {}),
+            }),
+          ),
+        )
+        if (!pages.ok) {
+          throw new BybitError(pages.retMsg, pages.retCode)
+        }
+        positions.push(...venueAccountPositions(pages.list, settleCoin))
+      }
+      return this.returnGood<VenueAccount>(
+        this.endProfilerTime(timeProfile, 'exchange'),
+      )({
+        time: Date.now(),
+        marginMode: info.marginMode ?? null,
+        unifiedMarginStatus: info.unifiedMarginStatus ?? null,
+        totalAvailableBalance: account.totalAvailableBalance || null,
+        usdt: venueAccountUsdt(account.coin?.find((c) => c.coin === 'USDT')),
+        spotLimit: venueAccountSpotLimit(limit),
+        positions,
+      })
+    } catch (e) {
+      const failed = Object.assign(
+        new BybitError(`${step}: ${e?.message ?? e}`, e?.code),
+        { response: e?.response },
+      )
+      return this.handleBybitErrors<BaseReturn<VenueAccount>>(
+        this.getVenueAccount,
+        symbol,
+        side,
+        this.endProfilerTime(timeProfile, 'exchange'),
+      )(failed)
+    }
   }
 
   /** Bybit get balance

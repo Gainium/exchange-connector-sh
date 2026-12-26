@@ -60,6 +60,8 @@ describe('spec 056 — bybit futures account fills', () => {
     const { ex, asks } = stub(Futures.usdm, () => ok([exec({})]))
     const res = await ex.getAccountFills()
     assert.equal(res.status, StatusEnum.ok)
+    // Spec 076 §4.4: tells the reader that a settlement would be listed.
+    assert.equal((res as { settlements?: boolean }).settlements, true)
     assert.equal(res.data.length, 1)
     assert.equal(asks.length, 1)
     assert.equal(asks[0].category, 'linear')
@@ -118,6 +120,26 @@ describe('spec 056 — bybit futures account fills', () => {
       res.data.map((f: { fillId: string }) => f.fillId),
       ['b', 'a', 't'],
     )
+  })
+
+  it('spec 076 §4.1 keeps the delivery of a delisted contract, as a settlement', async () => {
+    const { ex } = stub(Futures.usdm, () =>
+      ok([exec({ execId: 'd', execType: 'Delivery', side: 'Buy' })]),
+    )
+    const [fill] = (await ex.getAccountFills()).data
+    assert.equal(fill.fillType, 'settlement')
+    assert.equal(fill.clientOrderId, '')
+    assert.equal(fill.side, 'BUY')
+    assert.equal(fill.price, '0.3040')
+    assert.equal(fill.quantity, '6371')
+  })
+
+  it('spec 076 §4.2 an inverse settlement is kept, a linear one is not', async () => {
+    const rows = () => ok([exec({ execId: 's', execType: 'Settle' })])
+    const inverse = await stub(Futures.coinm, rows).ex.getAccountFills()
+    const linear = await stub(Futures.usdm, rows).ex.getAccountFills()
+    assert.equal(inverse.data[0].fillType, 'settlement')
+    assert.deepEqual(linear.data, [])
   })
 
   it('§1.5 fee only in the quote coin and only as a cost', () => {

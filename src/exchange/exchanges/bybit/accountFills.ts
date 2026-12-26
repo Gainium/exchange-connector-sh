@@ -16,24 +16,40 @@ export type BybitExecution = {
 
 /**
  * Executions that move a position. `Funding` rows carry a quantity and the
- * mark price but trade nothing, and `Settle`/`Delivery`/`MovePosition`/… are
- * not fills a deal can be priced from, so only these are kept.
+ * mark price but trade nothing, and `MovePosition`/… are not fills a deal can
+ * be priced from.
  */
-export const BYBIT_FILL_EXEC_TYPES = ['Trade', 'BustTrade', 'AdlTrade']
+const FILL_EXEC_TYPES = ['Trade', 'BustTrade', 'AdlTrade']
+
+/**
+ * Spec 076. The executions that end a position because its contract expired or
+ * was delisted: `Delivery` on both categories, `Settle` on inverse only. On
+ * linear, `Settle` is the periodic session settlement of USDC perpetuals: the
+ * position stays open.
+ */
+const isSettlement = (execType: string, linear: boolean): boolean =>
+  execType === 'Delivery' || (execType === 'Settle' && !linear)
+
+/** Is this execution one that moved the position? */
+export const isBybitFill = (execType: string, linear: boolean): boolean =>
+  FILL_EXEC_TYPES.includes(execType) || isSettlement(execType, linear)
 
 /**
  * Bybit names a forced close `BustTrade` (takeover liquidation) and
  * `AdlTrade` (auto-deleveraging). They are reported in the vocabulary the
  * other fill venues use (`liquidation`, Kraken's `unwindCounterparty`) so a
  * consumer that recognises a forced close on those venues recognises it here
- * without a Bybit-specific case. Every other type passes through as sent.
+ * without a Bybit-specific case. A settlement is reported as Binance's is
+ * (spec 076). Every other type passes through as sent.
  */
-export const bybitFillType = (execType: string): string =>
+export const bybitFillType = (execType: string, linear: boolean): string =>
   execType === 'BustTrade'
     ? 'liquidation'
     : execType === 'AdlTrade'
       ? 'unwindCounterparty'
-      : execType
+      : isSettlement(execType, linear)
+        ? 'settlement'
+        : execType
 
 /**
  * Fee in the quote coin, positive. A linear contract settles (and charges) in
@@ -67,7 +83,7 @@ export const bybitExecutionToAccountFill = (
     price: `${e.execPrice}`,
     quantity: `${e.execQty}`,
     timestamp: +e.execTime,
-    fillType: bybitFillType(`${e.execType}`),
+    fillType: bybitFillType(`${e.execType}`, linear),
     ...(fee !== undefined ? { fee } : {}),
   }
 }

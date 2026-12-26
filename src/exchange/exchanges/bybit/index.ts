@@ -82,9 +82,9 @@ import {
 } from './venueAccount'
 import { bybitHistoryWindows, bybitOrderNotFoundReason } from './historyWindows'
 import {
-  BYBIT_FILL_EXEC_TYPES,
   BybitExecution,
   bybitExecutionToAccountFill,
+  isBybitFill,
 } from './accountFills'
 
 /**
@@ -2625,7 +2625,7 @@ class BybitExchange extends AbstractExchange implements Exchange {
    * One page of the account's futures executions strictly before `sinceMs`
    * (all of the last 7 days' when omitted), newest first, from
    * `/v5/execution/list`. Only position-moving executions are kept (see
-   * `BYBIT_FILL_EXEC_TYPES`); the venue's own pages are followed until a
+   * `isBybitFill`); the venue's own pages are followed until a
    * page's worth of those is in hand, so a run of funding rows cannot end the
    * history early. An empty page means there is nothing older in the window.
    */
@@ -2638,6 +2638,7 @@ class BybitExchange extends AbstractExchange implements Exchange {
       return this.returnGood<AccountFill[]>(timeProfile)([])
     }
     const category = this.getCategory() as 'linear' | 'inverse'
+    const linear = category === 'linear'
     const want = 100
     const maxPages = 5
     const fills: AccountFill[] = []
@@ -2660,8 +2661,8 @@ class BybitExchange extends AbstractExchange implements Exchange {
           throw new BybitError(res.retMsg, res.retCode)
         }
         for (const e of (res.result?.list ?? []) as BybitExecution[]) {
-          if (BYBIT_FILL_EXEC_TYPES.includes(`${e.execType}`)) {
-            fills.push(bybitExecutionToAccountFill(e, category === 'linear'))
+          if (isBybitFill(`${e.execType}`, linear)) {
+            fills.push(bybitExecutionToAccountFill(e, linear))
           }
         }
         const next = res.result?.nextPageCursor
@@ -2679,9 +2680,15 @@ class BybitExchange extends AbstractExchange implements Exchange {
         this.endProfilerTime(timeProfile, 'exchange'),
       )(e as BybitError & { code: number })
     }
-    return this.returnGood<AccountFill[]>(timeProfile)(
-      fills.sort((a, b) => b.timestamp - a.timestamp),
-    )
+    // `settlements`: a contract's settlement would be among these (spec 076).
+    // A reader that finds none can rely on that only when this is set.
+    const answer = {
+      ...this.returnGood<AccountFill[]>(timeProfile)(
+        fills.sort((a, b) => b.timestamp - a.timestamp),
+      ),
+      settlements: true,
+    }
+    return answer
   }
 
   async getTrades(

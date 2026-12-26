@@ -48,6 +48,7 @@ import {
   LimitOrderGTC,
   MarketOrder,
   Product,
+  ProductAPI,
   PriceBook,
   Candle,
   PaginatedData,
@@ -140,6 +141,18 @@ const MAX_ORDER_PAGES = 20
  * cast off the call site.
  */
 type OrderPageQuery = OrderListQueryParam & { cursor?: string }
+
+/** `getProducts` asks for 999 products a page; the pages are asked the same. */
+const PRODUCT_PAGE_SIZE = 999
+
+/** Ceiling on pages in one product listing. Today's list fits on one. */
+const MAX_PRODUCT_PAGES = 20
+
+/** The parts of a product page the SDK's `getProducts` drops. */
+type ProductPage = {
+  products?: Product[]
+  pagination?: { has_next?: boolean; next_cursor?: string }
+}
 
 class CoinbaseError extends Error {}
 
@@ -534,6 +547,64 @@ class CoinbaseExchange extends AbstractExchange implements Exchange {
     return this.cancelOrder({ symbol, newClientOrderId: orderId })
   }
 
+  /**
+   * Every product Coinbase lists, or a throw. A list known to be cut must not
+   * pass for the whole one: callers read a product's absence as its removal.
+   *
+   * The SDK's `getProducts` returns one page without its pagination, so the
+   * pages are read through the SDK's own signed HTTP client. Spec 075.
+   */
+  private async listAllProducts(
+    timeProfile: TimeProfile,
+  ): Promise<{ products: Product[]; timeProfile: TimeProfile }> {
+    const http = (
+      this.client.rest.product as unknown as {
+        apiClient: {
+          get: (
+            url: string,
+            config: { params: { limit: number; cursor?: string } },
+          ) => Promise<{ data: ProductPage }>
+        }
+      }
+    ).apiClient
+    const products = new Map<string, Product>()
+    const requested = new Set<string>()
+    let cursor: string | undefined
+    for (let page = 1; page <= MAX_PRODUCT_PAGES; page++) {
+      if (cursor) {
+        timeProfile = this.endProfilerTime(timeProfile, 'exchange')
+        timeProfile =
+          (await this.checkLimits('private', timeProfile)) || timeProfile
+        timeProfile = this.startProfilerTime(timeProfile, 'exchange')
+      }
+      const { data } = await this.callWithTimeout(() =>
+        http.get(ProductAPI.URL.PRODUCTS, {
+          params: { limit: PRODUCT_PAGE_SIZE, ...(cursor ? { cursor } : {}) },
+        }),
+      )
+      if (!Array.isArray(data?.products)) {
+        throw new CoinbaseError(`Product list page ${page} has no products`)
+      }
+      for (const product of data.products) {
+        products.set(product.product_id, product)
+      }
+      if (!data.pagination?.has_next) {
+        return { products: [...products.values()], timeProfile }
+      }
+      const next = data.pagination.next_cursor
+      if (!next || requested.has(next) || !data.products.length) {
+        throw new CoinbaseError(
+          `Product list stopped at page ${page} with more to read`,
+        )
+      }
+      requested.add(next)
+      cursor = next
+    }
+    throw new CoinbaseError(
+      `Product list did not end within ${MAX_PRODUCT_PAGES} pages`,
+    )
+  }
+
   /** Get exchange info for all pairs
    * @return {Promise<BaseReturn<FullExchangeInfo[]>>} Exchange info about all pair
    */
@@ -544,13 +615,11 @@ class CoinbaseExchange extends AbstractExchange implements Exchange {
       (await this.checkLimits('private', timeProfile)) || timeProfile
     this.getClientWithDefaultKeys()
     timeProfile = this.startProfilerTime(timeProfile, 'exchange')
-    return this.callWithTimeout<Product[]>(() =>
-      this.client.rest.product.getProducts(),
-    )
+    return this.listAllProducts(timeProfile)
       .then(async (res) => {
-        timeProfile = this.endProfilerTime(timeProfile, 'exchange')
+        timeProfile = this.endProfilerTime(res.timeProfile, 'exchange')
         return this.returnGood<FullExchangeInfo[]>(timeProfile)(
-          res.map((r) => ({
+          res.products.map((r) => ({
             pair: r.product_id,
             baseAsset: {
               name: r.base_currency_id,

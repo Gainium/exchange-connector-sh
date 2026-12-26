@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.33.12] - 2026-12-26
+
+### Fixed
+
+- Kraken futures: positions and fills can be read for a perpetual the exchange no longer lists. The connector asked for it under a spelling Kraken does not use, so an open position on it looked like no position. The positions answer now carries `removedContracts: true`.
+- Bitget coin-margined on a unified account: the orders Bitget places to settle a delisted contract are returned as account fills marked `fillType: 'settlement'`, and the answer carries `settlements: true`.
+
 ## [1.33.11] - 2026-12-26
 
 ### Fixed

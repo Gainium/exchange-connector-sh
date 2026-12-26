@@ -587,7 +587,13 @@ export type UtaAsset = {
  * order-frozen `locked` field alone, which would leave position margin in
  * `free` and count it twice.
  *
- * The per-coin figures leave out what resting orders and positions hold:
+ * Spot is the exception (spec 074): the venue takes order-held funds out of
+ * `balance` and reports them per coin in `locked`, so that figure is used on
+ * every coin. The larger of it and `balance - available` is taken, so a hold
+ * still inside `balance` is not counted twice.
+ *
+ * The futures per-coin figures leave out what resting orders and positions
+ * hold:
  * `balance` and `equity` both shrink as a ladder is placed (a live COIN-M
  * account read balance = equity 0.00088924 BTC while the venue showed
  * 0.007488). The account's USD `totalEquity` (`accountEquity` over REST) is
@@ -596,13 +602,15 @@ export type UtaAsset = {
  * classic futures path does). It is credited at the coin's own price when
  * exactly one reported coin can hold it — a COIN-M margin coin, or the USDT-M
  * margin coin; with several candidates there is no honest split and the coin
- * figures stand (spec 030).
+ * figures stand (spec 030). On spot, not when another coin reports a
+ * hold: the excess is that coin's.
  */
 export const convertUtaAssets = (
   assets: UtaAsset[],
   coins?: string[],
   totalEquityUsd?: unknown,
   unrealisedPnlUsd?: unknown,
+  spot = false,
 ): FreeAsset => {
   const all = assets ?? []
   const kept = all.filter((a) => !coins || coins.includes(a.coin))
@@ -612,11 +620,17 @@ export const convertUtaAssets = (
     num(unrealisedPnlUsd) -
     all.reduce((sum, a) => sum + num(a.usdValue), 0)
   // `totalEquity` is rounded to cents; below that it is rounding, not funds.
-  const holder = heldUsd > 0.01 && priced.length === 1 ? priced[0] : null
+  const holder =
+    heldUsd > 0.01 &&
+    priced.length === 1 &&
+    !(spot && all.some((a) => a !== priced[0] && num(a.locked) > 0))
+      ? priced[0]
+      : null
   return kept.map((a) => {
     const held = a === holder ? (heldUsd * num(a.balance)) / num(a.usdValue) : 0
     const balance = (num(a.balance) || num(a.available) + num(a.locked)) + held
     const free = Math.min(Math.max(num(a.available), 0), balance)
-    return { asset: a.coin, free, locked: balance - free }
+    const locked = Math.max(balance - free, spot ? num(a.locked) : 0)
+    return { asset: a.coin, free, locked }
   })
 }

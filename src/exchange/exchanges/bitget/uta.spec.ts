@@ -590,6 +590,142 @@ describe('bitget UTA — conversions', () => {
     )
   })
 
+  // Spec 074. On spot the venue takes order-held funds out of `balance` and
+  // reports them per coin in `locked`.
+  it('spot: funds held by resting orders are locked, on every coin', () => {
+    const wallet = [
+      {
+        coin: 'USDT',
+        balance: '100',
+        available: '100',
+        locked: '50',
+        usdValue: '100',
+      },
+      {
+        coin: 'ETH',
+        balance: '0.5',
+        available: '0.5',
+        locked: '1.5',
+        usdValue: '1000',
+      },
+      { coin: 'BTC', balance: '0', available: '0', locked: '0.01' },
+    ]
+    eq(
+      'several coins',
+      convertUtaAssets(wallet, undefined, '5150', '0', true),
+      [
+        { asset: 'USDT', free: 100, locked: 50 },
+        { asset: 'ETH', free: 0.5, locked: 1.5 },
+        { asset: 'BTC', free: 0, locked: 0.01 },
+      ],
+    )
+    eq(
+      'one priced coin is not credited with funds another coin holds',
+      convertUtaAssets(
+        [
+          { coin: 'ETH', balance: '1', available: '1', usdValue: '2000' },
+          { coin: 'USDT', balance: '0', available: '0', locked: '500' },
+        ],
+        undefined,
+        '2500',
+        '0',
+        true,
+      ),
+      [
+        { asset: 'ETH', free: 1, locked: 0 },
+        { asset: 'USDT', free: 0, locked: 500 },
+      ],
+    )
+  })
+
+  it('spot: a hold still inside the balance is not counted twice', () => {
+    eq(
+      'partition',
+      convertUtaAssets(
+        [
+          { coin: 'rAAPL', balance: '2', available: '1.5', locked: '0.5' },
+          { coin: 'USDT', balance: '1000', available: '600', locked: '50' },
+        ],
+        undefined,
+        undefined,
+        undefined,
+        true,
+      ),
+      [
+        { asset: 'rAAPL', free: 1.5, locked: 0.5 },
+        { asset: 'USDT', free: 600, locked: 400 },
+      ],
+    )
+  })
+
+  it('spot: with no per-coin hold reported the account total still counts', () => {
+    eq(
+      'one priced coin',
+      convertUtaAssets(
+        [{ coin: 'USDT', balance: '100', available: '100', usdValue: '100' }],
+        undefined,
+        '500',
+        '0',
+        true,
+      ),
+      [{ asset: 'USDT', free: 100, locked: 400 }],
+    )
+    // A wallet of one coin: all of the excess is that coin's own, its reported
+    // hold included.
+    const [btc] = convertUtaAssets(
+      [
+        {
+          coin: 'BTC',
+          balance: '0.00088924',
+          available: '-0.00498646',
+          locked: '0.00587569',
+          usdValue: '75.3740391',
+        },
+      ],
+      undefined,
+      '634.73',
+      '0',
+      true,
+    )
+    eq('its own hold', +(btc.free + btc.locked).toFixed(7), 0.0074884)
+  })
+
+  it('the balance request tells the conversion which product it serves', async () => {
+    const read = async (futures: Futures) => {
+      const ex = new BitgetExchange(futures, 'k', 's', 'p')
+      ;(ex as any).utaRequest = async (
+        _name: string,
+        _send: unknown,
+        map: (data: unknown) => unknown,
+      ) =>
+        map({
+          accountEquity: '300',
+          assets: [
+            {
+              coin: 'USDT',
+              balance: '100',
+              available: '100',
+              locked: '50',
+              usdValue: '100',
+            },
+            { coin: 'ETH', balance: '0', available: '0', locked: '1.5' },
+          ],
+        })
+      return (await ex.uta_getBalance()) as unknown
+    }
+    eq('spot', await read(Futures.null), [
+      { asset: 'USDT', free: 100, locked: 50 },
+      { asset: 'ETH', free: 0, locked: 1.5 },
+    ])
+    eq('USDT-M unchanged', await read(Futures.usdm), [
+      { asset: 'USDT', free: 100, locked: 200 },
+    ])
+    eq('COIN-M unchanged', await read(Futures.coinm), [
+      { asset: 'USDT', free: 100, locked: 200 },
+      { asset: 'ETH', free: 0, locked: 1.5 },
+    ])
+  })
+
   it('Reality candles come from a UTC-aligned native interval', () => {
     eq(
       'base',

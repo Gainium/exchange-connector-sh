@@ -475,6 +475,7 @@ class BitgetExchange extends AbstractExchange implements Exchange {
           this.futures && !this.coinm ? ['USDT', 'USDC'] : undefined,
           data?.accountEquity ?? data?.totalEquity,
           data?.unrealisedPnl ?? data?.unrealisedPnL,
+          !this.futures,
         ),
       timeProfile,
     )

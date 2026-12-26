@@ -1,4 +1,5 @@
 import {
+  AccountFill,
   CandleResponse,
   CommonOrder,
   ExchangeIntervals,
@@ -456,6 +457,8 @@ export type UtaOrder = {
   feeDetail?: { feeCoin?: string; fee?: string }[]
   createdTime: string
   updatedTime: string
+  /** Who placed the order and why. Order history only. */
+  delegateType?: string
 }
 
 const utaOrderStatus = (status: string): OrderStatusType => {
@@ -525,6 +528,40 @@ export const convertUtaOrder = (
     result.cummulativeQuoteQty = order.cumExecQty
   }
   return result
+}
+
+/** `delegateType` of the orders the venue places to settle a contract. */
+const UTA_SETTLEMENT = [
+  'off_close',
+  'delivery_close_long',
+  'delivery_close_short',
+]
+
+/**
+ * The order that settled a coin-margined contract, as an account fill, or
+ * `undefined` for any other order and for one that executed nothing at a known
+ * price (spec 077 §4.4). Its fee is charged in the base coin, so none is given.
+ */
+export const utaSettlementFill = (order: UtaOrder): AccountFill | undefined => {
+  if (
+    !UTA_SETTLEMENT.includes(`${order.delegateType ?? ''}`) ||
+    !(num(order.cumExecQty) > 0) ||
+    !(num(order.avgPrice) > 0)
+  ) {
+    return undefined
+  }
+  const o = convertUtaOrder(order, true)
+  return {
+    fillId: order.orderId,
+    orderId: order.orderId,
+    clientOrderId: '',
+    symbol: o.symbol,
+    side: order.side === 'sell' ? 'SELL' : 'BUY',
+    price: order.avgPrice,
+    quantity: o.executedQty,
+    timestamp: +order.updatedTime,
+    fillType: 'settlement',
+  }
 }
 
 export type UtaPosition = {

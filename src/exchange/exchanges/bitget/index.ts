@@ -70,6 +70,7 @@ import {
   setCachedAccountMode,
   setRealitySymbols,
   utaFuturesCategory,
+  utaSettlementFill,
 } from './uta'
 import {
   RestClientV2 as BitgetClient,
@@ -734,6 +735,49 @@ class BitgetExchange extends AbstractExchange implements Exchange {
     return returnOrders
       ? this.returnGood<CommonOrder[]>(timeProfile)(orders)
       : this.returnGood<number>(timeProfile)(orders.length)
+  }
+
+  /**
+   * The orders the venue placed to settle coin-margined contracts, newest first
+   * (spec 077). Read for the whole category: a removed contract may be refused
+   * by name.
+   */
+  private async uta_getSettlementFills(
+    beforeMs?: number,
+    timeProfile = this.getEmptyTimeProfile(),
+  ): Promise<BaseReturn<AccountFill[]>> {
+    const fills: AccountFill[] = []
+    const pageSize = 100
+    let cursor: string | undefined
+    for (let page = 0; page < 5; page++) {
+      const res = await this.utaRequest<{ list: UtaOrder[]; cursor?: string }>(
+        'utaGetHistoryOrders',
+        () =>
+          this.orderClient.getHistoryOrdersV3({
+            category: 'COIN-FUTURES',
+            limit: `${pageSize}`,
+            cursor,
+            ...(beforeMs ? { endTime: `${beforeMs - 1}` } : {}),
+          }),
+        (data) => ({ list: data?.list ?? [], cursor: data?.cursor }),
+        timeProfile,
+      )
+      if (res.status === StatusEnum.notok) {
+        return res
+      }
+      timeProfile = res.timeProfile
+      fills.push(...res.data.list.flatMap((o) => utaSettlementFill(o) ?? []))
+      if (res.data.list.length < pageSize || !res.data.cursor) {
+        break
+      }
+      cursor = res.data.cursor
+    }
+    fills.sort((a, b) => b.timestamp - a.timestamp)
+    const answer = {
+      ...this.returnGood<AccountFill[]>(timeProfile)(fills),
+      settlements: true,
+    }
+    return answer
   }
 
   async uta_getUserFees(
@@ -1975,7 +2019,7 @@ class BitgetExchange extends AbstractExchange implements Exchange {
    * direction of the trade is read off `tradeSide` when it says.
    *
    * Spot and Unified Trading Accounts answer an empty page — no such feed is
-   * read for them.
+   * read for them. Coin-margined on a unified account answers its settlements.
    */
   async getAccountFills(
     sinceMs?: number,
@@ -1983,7 +2027,9 @@ class BitgetExchange extends AbstractExchange implements Exchange {
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<AccountFill[]>> {
     if (!this.futures || (await this.accountMode()) === 'uta') {
-      return this.returnGood<AccountFill[]>(timeProfile)([])
+      return this.coinm
+        ? this.uta_getSettlementFills(sinceMs, timeProfile)
+        : this.returnGood<AccountFill[]>(timeProfile)([])
     }
     const fills: AccountFill[] = []
     for (const productType of this.productTypes) {

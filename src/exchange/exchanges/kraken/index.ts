@@ -345,6 +345,13 @@ class KrakenSymbolMapper {
       return krakenSymbol
     }
 
+    // The futures map holds listed contracts only. A removed one can still hold
+    // a position, and Kraken spells every perpetual this way (spec 077).
+    const [base, quote] = ourSymbol.split('-')
+    if (this.marketType === 'usdm' && quote) {
+      return `PF_${base === 'BTC' ? 'XBT' : base}${quote}`.toUpperCase()
+    }
+
     return ourSymbol.replace('-', '').replace('BTC', 'XXBT')
   }
 
@@ -1555,6 +1562,19 @@ class KrakenExchange extends AbstractExchange implements Exchange {
   }
 
   /**
+   * Our name for a futures row. A contract Kraken no longer lists is not in the
+   * map, so the one the caller asked for keeps the name it was asked by.
+   */
+  private async futuresRowSymbol(
+    krakenSymbol: string,
+    asked?: string,
+  ): Promise<string> {
+    return asked && krakenSymbol === (await this.toKrakenSymbol(asked))
+      ? asked
+      : this.normalizeSymbol(krakenSymbol)
+  }
+
+  /**
    * Convert Kraken spot order to common format
    */
   private convertOrder(order: {
@@ -1934,7 +1954,7 @@ class KrakenExchange extends AbstractExchange implements Exchange {
    */
   async getAccountFills(
     sinceMs?: number,
-    _symbol?: string,
+    symbol?: string,
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<AccountFill[]>> {
     if (!this.usdm) {
@@ -1976,7 +1996,7 @@ class KrakenExchange extends AbstractExchange implements Exchange {
             fillId: `${f.fill_id}`,
             orderId: `${f.order_id}`,
             clientOrderId: f.cliOrdId ?? '',
-            symbol: await this.normalizeSymbol(f.symbol),
+            symbol: await this.futuresRowSymbol(f.symbol, symbol),
             side: f.side === 'sell' ? 'SELL' : 'BUY',
             price: `${f.price}`,
             quantity: `${f.size}`,
@@ -1990,7 +2010,7 @@ class KrakenExchange extends AbstractExchange implements Exchange {
         this.handleKrakenErrors(
           this.getAccountFills,
           sinceMs,
-          _symbol,
+          symbol,
           this.endProfilerTime(timeProfile, 'exchange'),
         ),
       )
@@ -6239,7 +6259,7 @@ class KrakenExchange extends AbstractExchange implements Exchange {
         for (const pos of positions) {
           positionInfos.push(
             this.futures_convertPosition({
-              symbol: await this.normalizeSymbol(pos.symbol || ''),
+              symbol: await this.futuresRowSymbol(pos.symbol || '', symbol),
               side: pos.side,
               size: pos.size,
               price: pos.price,
@@ -6253,7 +6273,11 @@ class KrakenExchange extends AbstractExchange implements Exchange {
             }),
           )
         }
-        return this.returnGood<PositionInfo[]>(timeProfile)(positionInfos)
+        return {
+          ...this.returnGood<PositionInfo[]>(timeProfile)(positionInfos),
+          // An empty list is also true for a contract no longer listed.
+          removedContracts: true,
+        }
       })
       .catch(
         this.handleKrakenErrors(

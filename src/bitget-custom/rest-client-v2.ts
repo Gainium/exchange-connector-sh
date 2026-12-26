@@ -356,6 +356,17 @@ export class RestClientV2 extends BaseRestClient {
     return this.getPrivate(`/api/v3/trade/unfilled-orders`, params)
   }
 
+  getHistoryOrdersV3(params: {
+    category: string
+    symbol?: string
+    startTime?: string
+    endTime?: string
+    limit?: string
+    cursor?: string
+  }): Promise<APIResponse<any>> {
+    return this.getPrivate(`/api/v3/trade/history-orders`, params)
+  }
+
   getSpotFundNetFlowData(params: object): Promise<APIResponse<any>> {
     return this.get(`/api/v2/spot/market/fund-net-flow`, params)
   }

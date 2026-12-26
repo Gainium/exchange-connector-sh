@@ -130,14 +130,22 @@ describe('bitget futures just-closed bars (spec 071)', () => {
   })
 
   it('§4.1 also when the window ends at the open of the last bar', async () => {
-    const now = Date.now()
-    for (const interval of Object.values(GRANULARITY)) {
-      const width = timeIntervalMap[interval]
-      const { ex } = venue(now)
-      const last = openOf(now, width) - width
-      const bars = await read(ex, interval, last - 5 * width, last)
-      const bar = bars.find((b) => b.time === last)
-      ok(interval, bar?.volume === FULL, () => JSON.stringify(bars))
+    // Just after a Monday 00:00 UTC close, where every width has just closed.
+    // Later in the week the last weekly bar opened too long ago for §4.1.
+    const now = Date.UTC(2026, 11, 21, 0, 5)
+    const realNow = Date.now
+    Date.now = () => now
+    try {
+      for (const interval of Object.values(GRANULARITY)) {
+        const width = timeIntervalMap[interval]
+        const { ex } = venue(now)
+        const last = openOf(now, width) - width
+        const bars = await read(ex, interval, last - 5 * width, last)
+        const bar = bars.find((b) => b.time === last)
+        ok(interval, bar?.volume === FULL, () => JSON.stringify(bars))
+      }
+    } finally {
+      Date.now = realNow
     }
   })
 

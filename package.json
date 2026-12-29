@@ -36,7 +36,7 @@
     "@noble/hashes": "^1.8.0",
     "@noble/secp256k1": "^2.3.0",
     "@siebly/kraken-api": "^1.0.4",
-    "axios": "^1.18.1",
+    "axios": "^1.22.0",
     "binance": "^3.2.0",
     "bitget-api": "^2.3.6",
     "bybit-api": "^4.6.4",
@@ -70,7 +70,7 @@
     "typescript": "^5.8.3"
   },
   "overrides": {
-    "axios": "^1.18.1",
+    "axios": "^1.22.0",
     "multer": "^2.5.0",
     "ws": "^8.23.0",
     "form-data": "^4.0.6",

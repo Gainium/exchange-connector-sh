@@ -541,6 +541,7 @@ class OKXExchange extends AbstractExchange implements Exchange {
   async futures_changeLeverage(
     symbol: string,
     leverage: number,
+    side?: PositionSide,
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<number>> {
     if (!this.futures) {
@@ -558,9 +559,22 @@ class OKXExchange extends AbstractExchange implements Exchange {
     if (positionMode.status === StatusEnum.ok && positionMode.data) {
       posMode = positionMode.data
     }
-    const modes: SetLeverageRequest['mgnMode'][] = ['isolated', 'cross']
-    const posModes: (SetLeverageRequest['posSide'] | 'none')[] =
-      posMode === 'long_short_mode' ? ['long', 'short'] : ['none']
+    // Isolated leverage in long/short mode belongs to one side, so a caller that
+    // names its side leaves the other side and the cross setting alone.
+    const only =
+      posMode !== 'long_short_mode' || !side || side === PositionSide.BOTH
+        ? null
+        : side === PositionSide.LONG
+          ? 'long'
+          : 'short'
+    const modes: SetLeverageRequest['mgnMode'][] = only
+      ? ['isolated']
+      : ['isolated', 'cross']
+    const posModes: (SetLeverageRequest['posSide'] | 'none')[] = only
+      ? [only]
+      : posMode === 'long_short_mode'
+        ? ['long', 'short']
+        : ['none']
     timeProfile = this.startProfilerTime(timeProfile, 'exchange')
     for (const m of modes) {
       for (const p of posModes) {
@@ -589,6 +603,7 @@ class OKXExchange extends AbstractExchange implements Exchange {
               this.futures_changeLeverage,
               symbol,
               leverage,
+              side,
               this.endProfilerTime(timeProfile, 'exchange'),
             ),
           )

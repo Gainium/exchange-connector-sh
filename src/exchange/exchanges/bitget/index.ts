@@ -79,6 +79,7 @@ import {
   SpotKlineInterval,
   SpotOrderInfoV2 as _SpotOrderInfoV2,
   type RestClientOptions,
+  FuturesSetLeverageRequestV2,
 } from 'bitget-api'
 import { RestClientV2 as BitgetOrderClient } from '../../../bitget-custom/rest-client-v2'
 import limitHelper from './limit'
@@ -1035,9 +1036,10 @@ class BitgetExchange extends AbstractExchange implements Exchange {
   async futures_changeLeverage(
     symbol: string,
     leverage: number,
+    side?: PositionSide,
   ): Promise<BaseReturn<number>> {
     return this.byAccountMode<number>(
-      () => this.classic_futures_changeLeverage(symbol, leverage),
+      () => this.classic_futures_changeLeverage(symbol, leverage, side),
       () => this.uta_changeLeverage(symbol, leverage),
     )
   }
@@ -1131,6 +1133,7 @@ class BitgetExchange extends AbstractExchange implements Exchange {
   async classic_futures_changeLeverage(
     symbol: string,
     leverage: number,
+    side?: PositionSide,
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<number>> {
     try {
@@ -1167,6 +1170,61 @@ class BitgetExchange extends AbstractExchange implements Exchange {
       const isolatedHedge =
         account?.data?.marginMode === 'isolated' &&
         account?.data?.posMode === 'hedge_mode'
+      if (isolatedHedge && side && side !== PositionSide.BOTH) {
+        // Each side has its own leverage here. Both go in one request, the other
+        // side's at its current value.
+        const long = side === PositionSide.LONG
+        const other = long
+          ? account.data.isolatedShortLever
+          : account.data.isolatedLongLever
+        if (!(+other > 0)) {
+          return this.returnBad(this.endProfilerTime(timeProfile, 'exchange'))(
+            new BitgetError(
+              `Leverage not changed: cannot read the current ${long ? 'short' : 'long'} leverage of ${symbol}`,
+              0,
+            ),
+          )
+        }
+        timeProfile =
+          (await this.checkLimits('setFuturesLeverage', 0, timeProfile)) ||
+          timeProfile
+        // The SDK's type predates the per-side fields the venue documents.
+        const request: FuturesSetLeverageRequestV2 & {
+          longLeverage: string
+          shortLeverage: string
+        } = {
+          symbol,
+          productType,
+          leverage: `${leverage}`,
+          longLeverage: `${long ? leverage : other}`,
+          shortLeverage: `${long ? other : leverage}`,
+          marginCoin,
+        }
+        return this.client
+          .setFuturesLeverage(request)
+          .then((result) => {
+            timeProfile = this.endProfilerTime(timeProfile, 'exchange')
+            if (result.code === '00000') {
+              return this.returnGood<number>(timeProfile)(leverage)
+            }
+            return this.handleBitgetErrors(
+              this.classic_futures_changeLeverage,
+              symbol,
+              leverage,
+              side,
+              this.endProfilerTime(timeProfile, 'exchange'),
+            )(new BitgetError(result.msg, +result.code))
+          })
+          .catch(
+            this.handleBitgetErrors(
+              this.classic_futures_changeLeverage,
+              symbol,
+              leverage,
+              side,
+              this.endProfilerTime(timeProfile, 'exchange'),
+            ),
+          )
+      }
       if (isolatedHedge) {
         for (const holdSide of ['long', 'short'] as const) {
           timeProfile =
@@ -1189,6 +1247,7 @@ class BitgetExchange extends AbstractExchange implements Exchange {
                     this.classic_futures_changeLeverage,
                     symbol,
                     leverage,
+                    side,
                     this.endProfilerTime(timeProfile, 'exchange'),
                   )(new BitgetError(result.msg, +result.code)),
             )
@@ -1197,6 +1256,7 @@ class BitgetExchange extends AbstractExchange implements Exchange {
                 this.classic_futures_changeLeverage,
                 symbol,
                 leverage,
+                side,
                 this.endProfilerTime(timeProfile, 'exchange'),
               ),
             )
@@ -1224,6 +1284,7 @@ class BitgetExchange extends AbstractExchange implements Exchange {
             this.classic_futures_changeLeverage,
             symbol,
             leverage,
+            side,
             this.endProfilerTime(timeProfile, 'exchange'),
           )(new BitgetError(result.msg, +result.code))
         })
@@ -1232,6 +1293,7 @@ class BitgetExchange extends AbstractExchange implements Exchange {
             this.classic_futures_changeLeverage,
             symbol,
             leverage,
+            side,
             this.endProfilerTime(timeProfile, 'exchange'),
           ),
         )
@@ -1240,6 +1302,7 @@ class BitgetExchange extends AbstractExchange implements Exchange {
         this.classic_futures_changeLeverage,
         symbol,
         leverage,
+        side,
         this.endProfilerTime(timeProfile, 'exchange'),
       )(new BitgetError(e?.body?.msg ?? e.message, 0))
     }

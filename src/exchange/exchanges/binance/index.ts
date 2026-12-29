@@ -2965,6 +2965,7 @@ class BinanceExchange extends AbstractExchange implements Exchange {
   async futures_changeLeverage(
     symbol: string,
     leverage: number,
+    _side?: PositionSide,
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<number>> {
     const client = this.usdm ? this.usdmClient : this.coinmClient
@@ -3005,6 +3006,7 @@ class BinanceExchange extends AbstractExchange implements Exchange {
           this.futures_changeLeverage,
           symbol,
           leverage,
+          _side,
           this.endProfilerTime(timeProfile, 'exchange'),
         ),
       )

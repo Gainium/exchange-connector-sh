@@ -200,6 +200,7 @@ export interface Exchange {
   futures_changeLeverage(
     symbols: string,
     leverage: number,
+    side?: PositionSide,
   ): Promise<BaseReturn<number>>
 
   futures_changeMarginType(
@@ -755,10 +756,14 @@ abstract class AbsctractExchange implements Exchange {
 
   /**
    * Update leverage
+   * @param {PositionSide} [side] The only side to change, where the venue keeps
+   * leverage per side (hedge mode, isolated margin). Absent, `BOTH`, or any
+   * other venue or mode: both sides
    */
   abstract futures_changeLeverage(
     symbol: string,
     leverage: number,
+    side?: PositionSide,
   ): Promise<BaseReturn<number>>
 
   /**

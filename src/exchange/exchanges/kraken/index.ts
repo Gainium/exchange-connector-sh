@@ -5983,6 +5983,7 @@ class KrakenExchange extends AbstractExchange implements Exchange {
   async futures_changeLeverage(
     symbol: string,
     leverage: number,
+    _side?: PositionSide,
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<number>> {
     if (!this.usdm) {
@@ -6034,6 +6035,7 @@ class KrakenExchange extends AbstractExchange implements Exchange {
           this.futures_changeLeverage,
           symbol,
           leverage,
+          _side,
           this.endProfilerTime(timeProfile, 'exchange'),
         ),
       )

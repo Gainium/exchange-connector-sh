@@ -1644,6 +1644,7 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
   async futures_changeLeverage(
     symbol: string,
     leverage: number,
+    _side?: PositionSide,
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<number>> {
     try {
@@ -1686,6 +1687,7 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
         this.futures_changeLeverage,
         symbol,
         leverage,
+        _side,
         this.endProfilerTime(timeProfile, 'exchange'),
       )(new HyperliquidError(e?.body?.msg ?? e.message, 0))
     }

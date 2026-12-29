@@ -15,6 +15,7 @@ import {
   OrderTypes,
   OrderTypeT,
   MarginType,
+  PositionSide,
   TradeTypeEnum,
   CoinbaseKeysType,
   OKXSource,
@@ -46,7 +47,13 @@ export type CreateOrderDto = {
   leverage?: number
 }
 
-export type ChangeLeverageDto = { symbol: string; leverage: number }
+export type ChangeLeverageDto = {
+  symbol: string
+  leverage: number
+  /** The only side to change, where long and short have their own leverage.
+   * Absent or `BOTH`: both sides. */
+  side?: PositionSide
+}
 
 export type ChangeMarginDto = {
   symbol: string

@@ -289,21 +289,99 @@ class BybitExchange extends AbstractExchange implements Exchange {
       )
   }
 
+  /**
+   * The long and the short position row of a symbol whose sides have their own
+   * leverage, which on Bybit takes hedge mode AND isolated margin. `null` in any
+   * other mode. The account is read again on each call: the instance's cached
+   * margin mode can be older than a change made on the venue. A refused read
+   * throws.
+   */
+  private async isolatedHedgeRows(
+    symbol: string,
+  ): Promise<{ long?: PositionV5; short?: PositionV5 } | null> {
+    await this.checkLimits('getAccountInfo', 'get')
+    const account = await this.client.getAccountInfo()
+    if (account.retMsg !== 'OK') {
+      throw new BybitError(account.retMsg, account.retCode)
+    }
+    this.marginMode = account.result.marginMode
+    this.accountType = account.result.unifiedMarginStatus
+    const perSymbolMargin =
+      this.accountType === 1 || (this.coinm && this.accountType < 5)
+    if (!perSymbolMargin && this.marginMode !== 'ISOLATED_MARGIN') {
+      return null
+    }
+    await this.checkLimits('getPositionInfo', 'get')
+    const positions = await this.readAllPages((cursor) =>
+      this.client.getPositionInfo({
+        category: this.getCategory() as 'linear' | 'inverse',
+        symbol,
+        ...(cursor ? { cursor } : {}),
+      }),
+    )
+    if (!positions.ok) {
+      throw new BybitError(positions.retMsg, positions.retCode)
+    }
+    const { list } = positions
+    if (
+      list.some((p) => p.positionIdx === 0) ||
+      (perSymbolMargin && list.some((p) => p.tradeMode !== 1))
+    ) {
+      return null
+    }
+    return {
+      long: list.find((p) => p.positionIdx === 1),
+      short: list.find((p) => p.positionIdx === 2),
+    }
+  }
+
   async futures_changeLeverage(
     symbol: string,
     leverage: number,
+    side?: PositionSide,
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<number>> {
     if (!this.futures) {
       return this.errorFutures(timeProfile)
     }
     timeProfile = this.startProfilerTime(timeProfile, 'exchange')
+    let buyLeverage = `${leverage}`
+    let sellLeverage = `${leverage}`
+    if (side && side !== PositionSide.BOTH) {
+      try {
+        const rows = await this.isolatedHedgeRows(symbol)
+        if (rows) {
+          const long = side === PositionSide.LONG
+          const other = (long ? rows.short : rows.long)?.leverage
+          if (!other || !(+other > 0)) {
+            return this.returnBad(
+              this.endProfilerTime(timeProfile, 'exchange'),
+            )(
+              new BybitError(
+                `Leverage not changed: cannot read the current ${long ? 'short' : 'long'} leverage of ${symbol}`,
+                0,
+              ),
+            )
+          }
+          buyLeverage = long ? buyLeverage : other
+          sellLeverage = long ? other : sellLeverage
+        }
+      } catch (e) {
+        return this.handleBybitErrors(
+          this.futures_changeLeverage,
+          symbol,
+          leverage,
+          side,
+          this.endProfilerTime(timeProfile, 'exchange'),
+        )(e)
+      }
+    }
     return this.client
       .setLeverage({
         category: this.getCategory() as SetLeverageParamsV5['category'],
         symbol,
-        buyLeverage: `${leverage}`,
-        sellLeverage: `${leverage}`,
+        buyLeverage,
+        sellLeverage,
       })
       .then((result) => {
         timeProfile = this.endProfilerTime(timeProfile, 'exchange')
@@ -317,6 +395,7 @@ class BybitExchange extends AbstractExchange implements Exchange {
           this.futures_changeLeverage,
           symbol,
           leverage,
+          side,
           this.endProfilerTime(timeProfile, 'exchange'),
         )(new BybitError(result.retMsg, result.retCode))
       })
@@ -325,6 +404,7 @@ class BybitExchange extends AbstractExchange implements Exchange {
           this.futures_changeLeverage,
           symbol,
           leverage,
+          side,
           this.endProfilerTime(timeProfile, 'exchange'),
         ),
       )
@@ -517,6 +597,15 @@ class BybitExchange extends AbstractExchange implements Exchange {
         timeProfile,
       )) || timeProfile
     if (accountType.data === 1 || (this.coinm && accountType.data < 5)) {
+      // This endpoint takes one leverage for both sides. On a symbol that already
+      // is isolated in hedge mode there is nothing to switch, and the call could
+      // only overwrite the other side's.
+      if (margin === MarginType.ISOLATED) {
+        const rows = await this.isolatedHedgeRows(symbol).catch(() => null)
+        if (rows?.long && rows?.short) {
+          return this.returnGood<MarginType>(timeProfile)(margin)
+        }
+      }
       timeProfile = this.startProfilerTime(timeProfile, 'exchange')
       return await this.client
         .switchIsolatedMargin({
@@ -2285,8 +2374,13 @@ class BybitExchange extends AbstractExchange implements Exchange {
       isolated,
       entryPrice: position.avgPrice,
       maxNotional: '',
+      // `side` is an empty string on an empty position; in hedge mode the index
+      // names the side either way.
       positionSide:
-        position.side === 'Buy' ? PositionSide.LONG : PositionSide.SHORT,
+        position.positionIdx === 1 ||
+        (position.positionIdx !== 2 && position.side === 'Buy')
+          ? PositionSide.LONG
+          : PositionSide.SHORT,
       positionAmt: position.size,
       notional: '',
       isolatedWallet: '',

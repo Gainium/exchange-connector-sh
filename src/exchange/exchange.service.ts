@@ -620,7 +620,7 @@ export class ExchangeService {
       auth.code,
       auth.bybithost,
       auth.subaccount,
-    ).futures_changeLeverage(data.symbol, data.leverage)
+    ).futures_changeLeverage(data.symbol, data.leverage, data.side)
   }
 
   async futures_setHedge(

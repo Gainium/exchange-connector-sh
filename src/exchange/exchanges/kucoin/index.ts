@@ -418,6 +418,7 @@ class KucoinExchange extends AbstractExchange implements Exchange {
   async futures_changeLeverage(
     _symbol: string,
     leverage: number,
+    _side?: PositionSide,
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<number>> {
     if (!this.futures) {

@@ -12,6 +12,7 @@ import {
   ExchangeInfo,
   ExchangeIntervals,
   FreeAsset,
+  WalletBalance,
   LeverageBracket,
   OrderStatusType,
   OrderTypes,
@@ -950,6 +951,36 @@ class HyperliquidDexActivity {
   }
 
   /**
+   * wallet(lowercased) -> dexes whose LAST clearinghouse read failed. A dex is
+   * asked for only once per full sweep while it looks empty, so without this a
+   * failed read would look like an empty wallet until the next sweep.
+   */
+  private readonly unread = new Map<string, Set<string>>()
+
+  markRead(user: string, dex: string | undefined, ok: boolean): void {
+    if (!dex) return
+    const key = `${user ?? ''}`.toLowerCase()
+    if (ok) {
+      const dexes = this.unread.get(key)
+      dexes?.delete(dex)
+      if (dexes && !dexes.size) this.unread.delete(key)
+      return
+    }
+    const dexes = this.unread.get(key) ?? new Set<string>()
+    dexes.add(dex)
+    this.unread.set(key, dexes)
+  }
+
+  unreadDexes(user: string): string[] {
+    return [...(this.unread.get(`${user ?? ''}`.toLowerCase()) ?? [])]
+  }
+
+  /** Was this dex seen in use lately? */
+  isActive(user: string, dex: string): boolean {
+    return this.activeDexes(this.entry(user), [dex], Date.now()).length > 0
+  }
+
+  /**
    * Refresh the active set from a completed pass: `seenActive` are the dexes
    * that showed a position/balance/order this pass. Also prunes dexes that have
    * shown no activity within `activeTtlMs`.
@@ -995,6 +1026,14 @@ export const HL_SPOT_COLLATERAL_MODES = new Set([
 /** Per-wallet `userAbstraction` cache. Users can switch mode in the HL UI, so
  *  the entry expires; a failed lookup is not cached. */
 const HL_ABSTRACTION_TTL_MS = 5 * 60 * 1000
+/**
+ * Account modes in which every perp dex keeps its own collateral, so an order
+ * can only use the money of the dex it trades on. An allow-list on purpose: in
+ * any other mode the venue may move or pool the money itself, and reporting one
+ * wallet as empty would then refuse an order the venue accepts.
+ */
+export const HL_SEPARATE_WALLET_MODES = new Set(['default', 'disabled'])
+
 const hlAbstractionCache = new Map<string, { mode: string; at: number }>()
 
 /**
@@ -1770,9 +1809,16 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
     })()
 
     cache.track(key, run)
-    const state = await run
-    cache.set(key, state)
-    return { state, timeProfile }
+    const activity = HyperliquidDexActivity.getInstance()
+    try {
+      const state = await run
+      activity.markRead(this._key, dex, true)
+      cache.set(key, state)
+      return { state, timeProfile }
+    } catch (e) {
+      activity.markRead(this._key, dex, false)
+      throw e
+    }
   }
 
   /**
@@ -1917,6 +1963,10 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
     if (mode && HL_SPOT_COLLATERAL_MODES.has(mode)) {
       return this.futures_getUnifiedBalance(timeProfile)
     }
+    // A failed mode lookup says nothing new: keep the last answer.
+    const knownMode = mode ?? hlAbstractionCache.get(this._key)?.mode
+    const separateWallets =
+      !!knownMode && HL_SEPARATE_WALLET_MODES.has(knownMode)
     const res: FreeAsset = []
     try {
       // HL native always settles in USDC; each builder dex has its own
@@ -1941,7 +1991,8 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
       type StateOrNull = Awaited<
         ReturnType<typeof this.infoClient.clearinghouseState>
       > | null
-      const states: Array<{ asset: string; state: StateOrNull }> = []
+      const states: Array<{ asset: string; dex?: string; state: StateOrNull }> =
+        []
       const targets: Array<{ asset: string; dex?: string }> = [
         { asset: 'USDC' },
         ...plan.dexes.map((dex) => ({
@@ -1963,7 +2014,7 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
             )
             return this.returnBad(timeProfile)(new Error('Response timeout'))
           }
-          states.push({ asset: t.asset, state: r.state as StateOrNull })
+          states.push({ ...t, state: r.state as StateOrNull })
           if (t.dex && hlStateHasActivity(r.state)) seenActive.add(t.dex)
         } catch (e) {
           // A bad address fails identically on every dex — surface it once
@@ -1984,10 +2035,28 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
               err.message ?? e
             } body=${typeof err.body === 'string' ? err.body : safeStringify(err.body)}`,
           )
-          states.push({ asset: t.asset, state: null })
+          states.push({ ...t, state: null })
+          // Failing is not leaving: keep asking for a dex that was in use.
+          if (t.dex && activity.isActive(this._key, t.dex)) {
+            seenActive.add(t.dex)
+          }
         }
       }
       timeProfile = this.endProfilerTime(timeProfile, 'exchange')
+      // The per-wallet list says which wallet is unread. Without the list a
+      // missing wallet would be a silently smaller total, so fail the read.
+      const incomplete = states.some(
+        ({ dex, state }) =>
+          !state && (!dex || activity.isActive(this._key, dex)),
+      )
+      if (
+        states.every(({ state }) => !state) ||
+        (!separateWallets && incomplete)
+      ) {
+        return this.returnBad(timeProfile)(
+          new Error('Hyperliquid wallet balance could not be read'),
+        )
+      }
       // Rebuild the active-dex set from what this pass actually saw (prunes
       // dexes the user has fully exited; refreshes the rest).
       if (plan.fullSweep) activity.observe(this._key, seenActive)
@@ -1995,8 +2064,14 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
 
       // Aggregate by collateral asset (multiple USDH dexes sum into one entry).
       const totals = new Map<string, { free: number; locked: number }>()
-      for (const { asset, state } of states) {
-        if (!state) continue
+      const wallets = new Map<string, WalletBalance[]>()
+      const addWallet = (asset: string, wallet: WalletBalance) =>
+        wallets.set(asset, [...(wallets.get(asset) ?? []), wallet])
+      for (const { asset, dex, state } of states) {
+        if (!state) {
+          if (!dex) addWallet(asset, { wallet: '', free: null, locked: null })
+          continue
+        }
         // Total balance for a futures collateral MUST equal its equity
         // (`marginSummary.accountValue`), i.e. free + locked = accountValue.
         // `free` = the portion available to withdraw / open new orders =
@@ -2026,9 +2101,29 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
         cur.free += free
         cur.locked += locked
         totals.set(asset, cur)
+        if (!dex || accountValue > 0) {
+          addWallet(asset, { wallet: dex ?? '', free, locked })
+        }
+      }
+      if (separateWallets) {
+        // Includes a dex that failed in an earlier pass and was not asked for
+        // in this one.
+        for (const dex of activity.unreadDexes(this._key)) {
+          if (!allDexNames.includes(dex)) continue
+          const asset = dexQuoteByName.get(dex) ?? 'USDC'
+          addWallet(asset, { wallet: dex, free: null, locked: null })
+          if (!totals.has(asset)) totals.set(asset, { free: 0, locked: 0 })
+        }
+        // The main wallet alone can be the one that is unread.
+        if (!totals.has('USDC')) totals.set('USDC', { free: 0, locked: 0 })
       }
       totals.forEach((v, asset) => {
-        res.push({ asset, free: v.free, locked: v.locked })
+        res.push({
+          asset,
+          free: v.free,
+          locked: v.locked,
+          ...(separateWallets ? { wallets: wallets.get(asset) ?? [] } : {}),
+        })
       })
     } catch (e) {
       return this.handleHyperliquidErrors(

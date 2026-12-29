@@ -377,10 +377,29 @@ export type ReturnBad = {
 
 export type BaseReturn<T = any> = ReturnGood<T> | ReturnBad
 
+/**
+ * What one wallet of the account holds of an asset. `free` and `locked` are
+ * null when that wallet could not be read: unknown, never zero.
+ */
+export type WalletBalance = {
+  /** The venue's name for the wallet; empty for the main one. */
+  wallet: string
+  free: number | null
+  locked: number | null
+}
+
 type Asset = {
   asset: string
   free: number
   locked: number
+  /**
+   * Set only when the venue keeps this asset in separate wallets and an order
+   * can use just the one it trades from (Hyperliquid perps: the main wallet and
+   * one per builder market). `free` / `locked` above stay the sum of the
+   * wallets that were read. A wallet missing from the list is empty. Field
+   * absent: one wallet, or the venue pools them.
+   */
+  wallets?: WalletBalance[]
 }
 
 export type FreeAsset = Asset[]

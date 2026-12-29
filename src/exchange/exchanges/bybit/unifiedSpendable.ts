@@ -25,3 +25,27 @@ export const unifiedSpendableCap = (
   const price = equity > 0 && usd > 0 ? usd / equity : 1
   return Math.max(pool, 0) / price
 }
+
+/**
+ * What a Bybit unified account can still commit to linear contracts, in USD
+ * (spec `specs/079.bybit-cross-margin-collateral-funds-linear.md`).
+ *
+ * In cross margin every coin the user has on as collateral backs every linear
+ * contract, so an account holding BTC and no USDT still opens a USDT
+ * perpetual. `totalAvailableBalance` is the venue's own figure: after the
+ * collateral haircut and net of position and order margin.
+ *
+ * `null` (keep the per-coin rule) unless the account is unified AND in cross
+ * margin: isolated margin needs the exact settlement coin, a classic account
+ * has a separate contract wallet.
+ */
+export const pooledMarginFromBybit = (
+  info: { marginMode?: string; unifiedMarginStatus?: number } | undefined,
+  account: { accountType?: string; totalAvailableBalance?: string } | undefined,
+): number | null => {
+  if (info?.marginMode !== 'REGULAR_MARGIN') return null
+  if (!((info.unifiedMarginStatus ?? 0) > 1)) return null
+  if (account?.accountType !== 'UNIFIED') return null
+  const available = parseFloat(`${account.totalAvailableBalance ?? ''}`)
+  return Number.isFinite(available) ? Math.max(0, available) : null
+}

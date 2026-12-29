@@ -72,7 +72,7 @@ import {
 } from '../../helpers/mergedCandles'
 import { datedDeliveryTime } from '../../helpers/deliveryTime'
 import { timeIntervalMap } from '../okx'
-import { unifiedSpendableCap } from './unifiedSpendable'
+import { pooledMarginFromBybit, unifiedSpendableCap } from './unifiedSpendable'
 import {
   VENUE_ACCOUNT_SETTLE_COINS,
   venueAccountPositions,
@@ -1656,6 +1656,58 @@ class BybitExchange extends AbstractExchange implements Exchange {
           this.endProfilerTime(timeProfile, 'exchange'),
         ),
       )
+  }
+
+  /**
+   * Pooled collateral in USD for a linear connection on a unified account in
+   * cross margin (see {@link pooledMarginFromBybit}); `null` for spot, inverse,
+   * isolated or portfolio margin and classic accounts.
+   *
+   * The margin mode is read for the call: the instance's cached mode can be
+   * older than a change made on the venue. Callers ask only after their own
+   * per-coin check has come up short.
+   */
+  override async getMarginAvailableUsd(
+    timeProfile = this.getEmptyTimeProfile(),
+  ): Promise<BaseReturn<number | null>> {
+    if (!this.usdm) {
+      return this.returnGood<number | null>(timeProfile)(null)
+    }
+    timeProfile =
+      (await this.checkLimits('getAccountInfo', 'get', timeProfile)) ||
+      timeProfile
+    timeProfile = this.startProfilerTime(timeProfile, 'exchange')
+    try {
+      const info = await this.client.getAccountInfo()
+      if (info.retCode !== 0) {
+        throw new BybitError(info.retMsg, info.retCode)
+      }
+      if (info.result.marginMode !== 'REGULAR_MARGIN') {
+        return this.returnGood<number | null>(
+          this.endProfilerTime(timeProfile, 'exchange'),
+        )(null)
+      }
+      await this.checkLimits('getBalance', 'get')
+      const wallet = await this.client.getWalletBalance({
+        accountType: 'UNIFIED',
+      })
+      if (wallet.retCode !== 0) {
+        throw new BybitError(wallet.retMsg, wallet.retCode)
+      }
+      return this.returnGood<number | null>(
+        this.endProfilerTime(timeProfile, 'exchange'),
+      )(
+        pooledMarginFromBybit(
+          info.result,
+          wallet.result.list?.find((a) => a.accountType === 'UNIFIED'),
+        ),
+      )
+    } catch (e) {
+      return this.handleBybitErrors<BaseReturn<number | null>>(
+        this.getMarginAvailableUsd,
+        this.endProfilerTime(timeProfile, 'exchange'),
+      )(e)
+    }
   }
 
   /** Get exchange info for given pair

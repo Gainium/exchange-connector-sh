@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.33.15] - 2026-12-29
+
+### Fixed
+
+- Bybit unified accounts in cross margin report the margin their collateral coins can fund for USDT and USDC contracts, not only the USDT or USDC held.
+
 ## [1.33.14] - 2026-12-29
 
 ### Fixed

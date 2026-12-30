@@ -1102,6 +1102,12 @@ class CoinbaseExchange extends AbstractExchange implements Exchange {
           this.returnGood<CandleResponse[]>(profile)(candles),
       })
     }
+    // Coinbase refuses a start in the future, and the SDK makes one when it
+    // splits a window that ends after now (spec 081).
+    const now = Date.now()
+    if (from && +from > now) {
+      return this.returnGood<CandleResponse[]>(timeProfile)([])
+    }
     timeProfile =
       (await this.checkLimits('private', timeProfile)) || timeProfile
     this.getClientWithDefaultKeys()
@@ -1109,7 +1115,7 @@ class CoinbaseExchange extends AbstractExchange implements Exchange {
     return this.callWithTimeout<Candle[]>(() =>
       this.client.rest.product.getCandles(symbol, {
         start: from ? Math.floor(from / 1000) : 0,
-        end: to ? Math.ceil(to / 1000) : Math.ceil(Date.now() / 1000),
+        end: Math.ceil(Math.min(to ? +to : now, now) / 1000),
         granularity: granularities[interval],
       }),
     )

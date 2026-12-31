@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.33.18] - 2026-12-31
+
+### Fixed
+
+- Hyperliquid open orders and positions name the builder dexes an answer leaves out (`skippedDexes`), so a shortened list is no longer taken for the whole one
+- Hyperliquid open orders for one symbol always read the dex that lists it
+- `GET /open/all` and `GET /positions` accept `full=true`, which reads every Hyperliquid builder dex; the answer is marked `incomplete` if one could not be read
+
 ## [1.33.17] - 2026-12-30
 
 ### Fixed

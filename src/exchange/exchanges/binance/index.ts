@@ -3231,12 +3231,16 @@ class BinanceExchange extends AbstractExchange implements Exchange {
    * trade or the venue's own close; see `binanceOrderOrigin`. Lookups stop at
    * `maxOrders`, and the answer is cut at the newest trade whose order could
    * not be attributed, so it is always an unbroken newest-first run.
+   *
+   * `cut` says whether trades of the window are missing from the answer: an
+   * order that could not be looked up, more than `maxOrders` orders, or more
+   * trades than `maxPages` pages hold. Spec `084`.
    */
   async getAccountFills(
     sinceMs?: number,
     symbol?: string,
     timeProfile = this.getEmptyTimeProfile(),
-  ): Promise<BaseReturn<AccountFill[]>> {
+  ): Promise<BaseReturn<AccountFill[]> & { cut?: boolean }> {
     const client = this.futures
       ? this.usdm
         ? this.usdmClient
@@ -3255,6 +3259,7 @@ class BinanceExchange extends AbstractExchange implements Exchange {
     const weight = this.futures ? (this.usdm ? 5 : 20) : 20
     const orderWeight = this.futures ? 1 : this.isNewLimit ? 4 : 2
     const trades = new Map<string, BinanceFuturesTrade>()
+    let pagesCut = false
     const clientIds = new Map<string, string>()
     const readTrades = async (params: { symbol: string } & Record<string, unknown>) => {
       if (this.futures) {
@@ -3301,7 +3306,11 @@ class BinanceExchange extends AbstractExchange implements Exchange {
           // A full page may be the oldest end of the window: step past its
           // newest trade so the most recent ones are always read.
           const newest = Math.max(...rows.map((r) => +r.time))
-          if (!Number.isFinite(newest) || (endTime && newest >= endTime)) {
+          if (endTime && newest >= endTime) {
+            break
+          }
+          if (!Number.isFinite(newest) || page === maxPages - 1) {
+            pagesCut = true
             break
           }
           startTime = newest + 1
@@ -3340,14 +3349,16 @@ class BinanceExchange extends AbstractExchange implements Exchange {
         }
         clientIds.set(orderId, `${order.clientOrderId ?? ''}`)
       }
-      return this.returnGood<AccountFill[]>(timeProfile)(
+      const fills = binanceTradesToAccountFills(
+        newestFirst,
+        clientIds,
         // Spot fees count in the quote coin, as on USDⓈ-M.
-        binanceTradesToAccountFills(
-          newestFirst,
-          clientIds,
-          !this.futures || !!this.usdm,
-        ),
+        !this.futures || !!this.usdm,
       )
+      return {
+        ...this.returnGood<AccountFill[]>(timeProfile)(fills),
+        cut: pagesCut || fills.length < newestFirst.length,
+      }
     } catch (e) {
       return this.handleBinanceErrors<BaseReturn<AccountFill[]>>(
         this.getAccountFills,

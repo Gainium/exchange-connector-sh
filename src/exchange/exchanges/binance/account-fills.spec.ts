@@ -448,3 +448,103 @@ describe('spec 058 — binance spot account fills', () => {
     assert.equal(res.status, StatusEnum.notok)
   })
 })
+
+/**
+ * Spec `specs/084.binance-account-fills-say-when-cut.md`. A list that stops at
+ * an order it cannot look up reads exactly like a week with fewer trades.
+ */
+describe('spec 084 — binance account fills say when they are cut', () => {
+  const read = async (s: Stub, sinceMs?: number) =>
+    stub(Futures.usdm, s).ex.getAccountFills(sinceMs, 'IOTXUSDT')
+
+  it('§2.1 a complete list, or an empty one, is not cut', async () => {
+    const full = await read({
+      trades: () => [trade({})],
+      orders: { '100': 'web_a' },
+    })
+    assert.equal(full.cut, false)
+    assert.equal(full.data.length, 1)
+    assert.equal((await read({})).cut, false)
+  })
+
+  it('§2.2 an order the venue no longer has cuts the list', async () => {
+    const res = await read({
+      trades: () => [
+        trade({ id: 1, orderId: 999, time: 10 }),
+        trade({ id: 2, orderId: 200, time: 20 }),
+      ],
+      orders: { '200': 'web_b' },
+    })
+    assert.equal(res.status, StatusEnum.ok)
+    assert.equal(res.data.length, 1)
+    assert.equal(res.cut, true)
+  })
+
+  it('§2.2 no order of the window can be looked up: empty and cut', async () => {
+    const res = await read({ trades: () => [trade({ orderId: 999 })] })
+    assert.deepEqual(res.data, [])
+    assert.equal(res.cut, true)
+  })
+
+  it('§2.3 more than 20 orders cuts the list, exactly 20 does not', async () => {
+    const of = (n: number): Stub => ({
+      trades: () =>
+        Array.from({ length: n }, (_, i) =>
+          trade({ id: i + 1, orderId: 100 + i, time: 1000 + i }),
+        ),
+      orders: Object.fromEntries(
+        Array.from({ length: n }, (_, i) => [`${100 + i}`, 'web_a']),
+      ),
+    })
+    assert.equal((await read(of(20))).cut, false)
+    const over = await read(of(21))
+    assert.equal(over.data.length, 20)
+    assert.equal(over.cut, true)
+  })
+
+  it('§2.4 more trades than the pages hold cuts the list', async () => {
+    const since = 1795709000000
+    const page = (ask: Record<string, unknown>) =>
+      Array.from({ length: 1000 }, (_, i) =>
+        trade({
+          id: +(ask.startTime as number) + i,
+          time: +(ask.startTime as number) + i,
+        }),
+      )
+    const res = await read({ trades: page, orders: { '100': 'web_a' } }, since)
+    assert.equal(res.data.length, 5000)
+    assert.equal(res.cut, true)
+  })
+
+  it('§2.4 a full page that reaches the end of the window is not cut', async () => {
+    const since = 1795709000000
+    const res = await read(
+      {
+        trades: () =>
+          Array.from({ length: 1000 }, (_, i) =>
+            trade({ id: i + 1, time: since - 1000 + i }),
+          ),
+        orders: { '100': 'web_a' },
+      },
+      since,
+    )
+    assert.equal(res.data.length, 1000)
+    assert.equal(res.cut, false)
+  })
+
+  it('§2.5 spot answers the same way', async () => {
+    const { ex } = stub(null, { spotTrades: () => [spotTrade({})] })
+    const res = await ex.getAccountFills(undefined, 'JSTUSDT')
+    assert.deepEqual(res.data, [])
+    assert.equal(res.cut, true)
+  })
+
+  it('§2.6 a failed read stays NOTOK', async () => {
+    const res = await read({
+      trades: () => {
+        throw Object.assign(new Error('Invalid API-key'), { code: -2015 })
+      },
+    })
+    assert.equal(res.status, StatusEnum.notok)
+  })
+})

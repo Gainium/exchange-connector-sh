@@ -255,9 +255,10 @@ export class ExchangeController {
     @Headers() headers: AuthData,
     @Query('symbol') symbol?: string,
     @Query('returnOrders') returnOrders = false,
+    @Query('full') full?: string,
   ) {
     return this.exchangeService.getAllOpenOrders(
-      { symbol, returnOrders },
+      { symbol, returnOrders, full: full === 'true' },
       headers,
     )
   }
@@ -487,7 +488,7 @@ export class ExchangeController {
 
   @Get('/positions')
   async getPositions(
-    @Body() body: { symbol?: string },
+    @Body() body: { symbol?: string; full?: boolean },
     @Headers() headers: AuthData,
   ) {
     return this.exchangeService.futures_getPositions(body, headers)

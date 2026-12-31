@@ -169,6 +169,11 @@ export interface Exchange {
     returnOrders: boolean,
   ): Promise<BaseReturn<number> | BaseReturn<CommonOrder[]>>
 
+  getAllOpenOrdersFull(
+    symbol: string,
+    returnOrders: boolean,
+  ): Promise<BaseReturn<number> | BaseReturn<CommonOrder[]>>
+
   getUserFees(symbol: string): Promise<BaseReturn<UserFee>>
 
   getAllUserFees(): Promise<BaseReturn<(UserFee & { pair: string })[]>>
@@ -216,6 +221,8 @@ export interface Exchange {
   futures_leverageBracket(): Promise<BaseReturn<LeverageBracket[]>>
 
   futures_getPositions(symbol?: string): Promise<BaseReturn<PositionInfo[]>>
+
+  futures_getPositionsFull(symbol?: string): Promise<BaseReturn<PositionInfo[]>>
 
   getUid(): Promise<BaseReturn<string | number>>
 
@@ -701,6 +708,17 @@ abstract class AbsctractExchange implements Exchange {
     returnOrders: boolean,
   ): Promise<BaseReturn<number> | BaseReturn<CommonOrder[]>>
 
+  /**
+   * Open orders with nothing left out to save requests. Same as the plain read
+   * unless the exchange overrides it.
+   */
+  getAllOpenOrdersFull(
+    symbol: string,
+    returnOrders: boolean,
+  ): Promise<BaseReturn<number> | BaseReturn<CommonOrder[]>> {
+    return this.getAllOpenOrders(symbol, returnOrders)
+  }
+
   /** Get user fees for given pair
    * @param {string} symbol symbol to look for
    * @return {Promise<BaseReturn<UserFee>>} Promise\<BaseReturn> object of maker and taker fees {maker: number; taker: number}
@@ -790,6 +808,13 @@ abstract class AbsctractExchange implements Exchange {
   abstract futures_getPositions(
     symbol?: string,
   ): Promise<BaseReturn<PositionInfo[]>>
+
+  /** Positions with nothing left out to save requests, as `getAllOpenOrdersFull`. */
+  futures_getPositionsFull(
+    symbol?: string,
+  ): Promise<BaseReturn<PositionInfo[]>> {
+    return this.futures_getPositions(symbol)
+  }
 
   abstract cancelOrderByOrderIdAndSymbol(order: {
     symbol: string

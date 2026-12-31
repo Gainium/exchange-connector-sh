@@ -373,6 +373,11 @@ export class HyperliquidAssets {
   private futuresByCode: Map<string, string> = new Map()
   /** Builder-dex names with at least one listed market (HL native excluded). */
   private dexNames: Set<string> = new Set()
+  /**
+   * Builder dexes `dexNames` lacks because their market list failed to load.
+   * `*` until a dex list has loaded at all.
+   */
+  private unlistedDexes: string[] = ['*']
   /** Canonical ticker → assetClass, derived from Hyperliquid's authoritative
    *  `perpCategories` (perps-only endpoint). Used to classify SPOT RWA/equity
    *  pairs (AAPL/TSLA/… tokenized stocks) that HL lists on spot but does not
@@ -584,6 +589,18 @@ export class HyperliquidAssets {
     return [...this.dexNames]
   }
 
+  /** Same, but a list known to be short is loaded again first. */
+  public async listAllDexNames(): Promise<string[]> {
+    if (this.unlistedDexes.length) {
+      await this.updateAssets('futures', this.failureRetryInterval)
+    }
+    return this.listDexNames()
+  }
+
+  public getUnlistedDexes(): string[] {
+    return [...this.unlistedDexes]
+  }
+
   protected async checkLimits(request: string, count?: number): Promise<void> {
     const limit = await limitHelper.addWeight(count)
     if (limit > 0) {
@@ -602,7 +619,10 @@ export class HyperliquidAssets {
   private failureRetryInterval = 60 * 1000
 
   @IdMute(mutex, () => 'updateAssets')
-  private async updateAssets(market: Market) {
+  private async updateAssets(
+    market: Market,
+    futuresInterval = this.updateInterval,
+  ) {
     if (market === 'spot') {
       // Skip if we attempted recently. Use the regular interval when the
       // cache is populated, a much shorter one when it's empty so we can
@@ -654,7 +674,7 @@ export class HyperliquidAssets {
       const sinceLast = Date.now() - this.lastUpdateFutures
       const interval =
         this.futuresByPair.size > 0
-          ? this.updateInterval
+          ? futuresInterval
           : this.failureRetryInterval
       if (this.lastUpdateFutures && sinceLast < interval) {
         return
@@ -681,6 +701,7 @@ export class HyperliquidAssets {
       const newByPair = new Map<string, FuturesAssetInfo>()
       const newByCode = new Map<string, string>()
       const newDexNames = new Set<string>()
+      const newUnlisted: string[] = []
       for (let i = 0; i < perpDexs.length; i++) {
         const dex = perpDexs[i]
         if (dex && !isSafeIdent(dex.name)) {
@@ -766,6 +787,7 @@ export class HyperliquidAssets {
           Logger.error(
             `Hyperliquid meta failed for ${dex?.name ?? 'native'}: ${(e as Error)?.message ?? e}`,
           )
+          if (dex) newUnlisted.push(dex.name)
         }
       }
       // Authoritative asset class for builder-dex (HIP-3) TradFi perps.
@@ -798,6 +820,7 @@ export class HyperliquidAssets {
       this.futuresByPair = newByPair
       this.futuresByCode = newByCode
       this.dexNames = newDexNames
+      this.unlistedDexes = newUnlisted
     } catch (e) {
       Logger.error(`Error updating Hyperliquid futures assets: ${e.message}`)
     } finally {
@@ -913,11 +936,12 @@ class HyperliquidDexActivity {
   planClearinghouse(
     user: string,
     allDexes: string[],
+    full = false,
   ): { dexes: string[]; fullSweep: boolean } {
     if (!this.adaptive) return { dexes: allDexes, fullSweep: true }
     const now = Date.now()
     const e = this.entry(user)
-    if (now - e.discoveryAt >= this.fullSweepMs) {
+    if (full || now - e.discoveryAt >= this.fullSweepMs) {
       e.discoveryAt = now
       return { dexes: allDexes, fullSweep: true }
     }
@@ -933,11 +957,12 @@ class HyperliquidDexActivity {
   planOpenOrders(
     user: string,
     allDexes: string[],
+    full = false,
   ): { dexes: string[]; fullSweep: boolean } {
     if (!this.adaptive) return { dexes: allDexes, fullSweep: true }
     const now = Date.now()
     const e = this.entry(user)
-    if (now - e.openSweepAt >= this.openSweepMs) {
+    if (full || now - e.openSweepAt >= this.openSweepMs) {
       e.openSweepAt = now
       return { dexes: allDexes, fullSweep: true }
     }
@@ -2687,24 +2712,44 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
   ): Promise<BaseReturn<CommonOrder[]>>
   async getAllOpenOrders(
     symbol?: string,
+    returnOrders?: boolean,
+    full?: boolean,
+    timeProfile?: TimeProfile,
+  ): Promise<BaseReturn<number> | BaseReturn<CommonOrder[]>>
+  async getAllOpenOrders(
+    symbol?: string,
     returnOrders = false,
+    full = false,
     timeProfile = this.getEmptyTimeProfile(),
   ) {
     let res: CommonOrder[] = []
     let incomplete = false
+    let skippedDexes: string[] = []
     try {
       // Default frontendOpenOrders only returns HL native + spot. Builder
       // dexes need a per-dex call. Only query HL native + dexes this wallet is
       // active on (shared HyperliquidDexActivity set — an open order is itself
       // an activity signal that cross-feeds balance/positions discovery).
-      const dexNames = this.futures
-        ? await HyperliquidAssets.getInstance().listDexNames()
-        : []
       const activity = HyperliquidDexActivity.getInstance()
-      const plan = this.futures
-        ? activity.planOpenOrders(this._key, dexNames)
-        : { dexes: [] as string[], fullSweep: false }
-      const targets: Array<string | undefined> = [undefined, ...plan.dexes]
+      let targets: Array<string | undefined> = [undefined]
+      let fullSweep = false
+      if (this.futures) {
+        const assets = HyperliquidAssets.getInstance()
+        // One symbol lives on one dex: ask that one, active or not.
+        const info = symbol ? await assets.getFuturesInfo(symbol) : undefined
+        if (info) {
+          targets = [info.dexName ?? undefined]
+        } else {
+          const dexNames = full
+            ? await assets.listAllDexNames()
+            : await assets.listDexNames()
+          const plan = activity.planOpenOrders(this._key, dexNames, full)
+          targets.push(...plan.dexes)
+          fullSweep = plan.fullSweep
+          skippedDexes = this.skippedDexes(dexNames, targets)
+          incomplete = full && skippedDexes.length > 0
+        }
+      }
       type OrdersResult = Awaited<
         ReturnType<typeof this.infoClient.frontendOpenOrders>
       >
@@ -2735,7 +2780,7 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
       }
       timeProfile = this.endProfilerTime(timeProfile, 'exchange')
       if (this.futures) {
-        if (plan.fullSweep) activity.observe(this._key, seenActive)
+        if (fullSweep) activity.observe(this._key, seenActive)
         else for (const dex of seenActive) activity.markActive(this._key, dex)
       }
 
@@ -2754,6 +2799,7 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
         this.getAllOpenOrders,
         symbol,
         returnOrders,
+        full,
         this.endProfilerTime(timeProfile, 'exchange'),
       )(new HyperliquidError(e?.body?.msg ?? e.message, 0))
     }
@@ -2766,7 +2812,23 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
       status: StatusEnum.ok as StatusEnum.ok,
       data: returnOrders ? res : res.length,
       ...(incomplete ? { incomplete } : {}),
+      ...(skippedDexes.length ? { skippedDexes } : {}),
     }
+  }
+
+  async getAllOpenOrdersFull(symbol?: string, returnOrders?: boolean) {
+    return this.getAllOpenOrders(symbol, returnOrders, true)
+  }
+
+  /** Builder dexes an account read says nothing about. */
+  private skippedDexes(
+    dexNames: string[],
+    targets: Array<string | undefined>,
+  ): string[] {
+    return [
+      ...dexNames.filter((dex) => !targets.includes(dex)),
+      ...HyperliquidAssets.getInstance().getUnlistedDexes(),
+    ]
   }
 
   async getUserFees(symbol: string) {
@@ -2842,8 +2904,13 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
       )
   }
 
+  async futures_getPositionsFull(symbol?: string) {
+    return this.futures_getPositions(symbol, true)
+  }
+
   async futures_getPositions(
     symbol?: string,
+    full = false,
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<PositionInfo[]>> {
     if (!this.futures) {
@@ -2851,6 +2918,7 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
     }
     const res: PositionInfo[] = []
     let incomplete = false
+    let skippedDexes: string[] = []
     try {
       // clearinghouseState only returns positions for one dex at a time;
       // enumerate HL native + every builder dex. Calls are serialized
@@ -2858,9 +2926,18 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
       // Only query HL native + dexes this wallet is active on (see
       // HyperliquidDexActivity) instead of fanning out to every builder dex.
       const activity = HyperliquidDexActivity.getInstance()
-      const allDexNames = await HyperliquidAssets.getInstance().listDexNames()
-      const plan = activity.planClearinghouse(this._key, allDexNames)
+      const assets = HyperliquidAssets.getInstance()
+      const allDexNames = full
+        ? await assets.listAllDexNames()
+        : await assets.listDexNames()
+      const plan = activity.planClearinghouse(this._key, allDexNames, full)
       const targets: Array<string | undefined> = [undefined, ...plan.dexes]
+      const symbolDex = symbol
+        ? (await assets.getFuturesInfo(symbol))?.dexName
+        : null
+      if (symbolDex && !targets.includes(symbolDex)) targets.push(symbolDex)
+      skippedDexes = this.skippedDexes(allDexNames, targets)
+      incomplete = full && skippedDexes.length > 0
       type StateOrNull = Awaited<
         ReturnType<typeof this.infoClient.clearinghouseState>
       > | null
@@ -2902,6 +2979,7 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
       return this.handleHyperliquidErrors(
         this.futures_getPositions,
         symbol,
+        full,
         this.endProfilerTime(timeProfile, 'exchange'),
       )(new HyperliquidError(e?.body?.msg ?? e.message, 0))
     }
@@ -2909,7 +2987,11 @@ class HyperliquidExchange extends AbstractExchange implements Exchange {
     const answer = this.returnGood<PositionInfo[]>(timeProfile)(res)
     // One dex did not answer: what is listed is right, what is missing is not
     // known to be closed.
-    return incomplete ? { ...answer, incomplete } : answer
+    return {
+      ...answer,
+      ...(incomplete ? { incomplete } : {}),
+      ...(skippedDexes.length ? { skippedDexes } : {}),
+    }
   }
 
   async getCandles(

@@ -284,10 +284,10 @@ export class ExchangeService {
   }
 
   getAllOpenOrders(
-    data: { symbol?: string; returnOrders: boolean },
+    data: { symbol?: string; returnOrders: boolean; full?: boolean },
     auth: AuthData,
   ): Promise<BaseReturn<CommonOrder[] | number>> {
-    return this.getExchange(
+    const exchange = this.getExchange(
       auth.exchange,
       auth.key,
       auth.secret,
@@ -297,7 +297,10 @@ export class ExchangeService {
       auth.code,
       auth.bybithost,
       auth.subaccount,
-    ).getAllOpenOrders(data.symbol, data.returnOrders)
+    )
+    return data.full
+      ? exchange.getAllOpenOrdersFull(data.symbol, data.returnOrders)
+      : exchange.getAllOpenOrders(data.symbol, data.returnOrders)
   }
 
   createOrder(
@@ -691,10 +694,10 @@ export class ExchangeService {
   }
 
   async futures_getPositions(
-    body: { symbol?: string },
+    body: { symbol?: string; full?: boolean },
     auth: AuthData,
   ): Promise<BaseReturn<PositionInfo[]>> {
-    return this.getExchange(
+    const exchange = this.getExchange(
       auth.exchange,
       auth.key,
       auth.secret,
@@ -704,7 +707,10 @@ export class ExchangeService {
       auth.code,
       auth.bybithost,
       auth.subaccount,
-    ).futures_getPositions(body.symbol)
+    )
+    return body.full === true
+      ? exchange.futures_getPositionsFull(body.symbol)
+      : exchange.futures_getPositions(body.symbol)
   }
 
   async getUid(auth: AuthData): Promise<BaseReturn<string | number>> {

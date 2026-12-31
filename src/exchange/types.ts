@@ -363,6 +363,12 @@ export type ReturnGood<T> = {
   reason?: null
   /** Part of the read failed: rows may be missing. Only set when true. */
   incomplete?: boolean
+  /**
+   * Hyperliquid: builder dexes this answer says nothing about, because they
+   * were not asked (`*`: the dex list itself never loaded). Only set when there
+   * are some. Not a failure: rows of every other dex are all there.
+   */
+  skippedDexes?: string[]
   usage: ExchangeLimitUsage
   timeProfile: TimeProfile
 }

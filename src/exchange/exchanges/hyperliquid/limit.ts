@@ -15,7 +15,7 @@ const weightQueueCounterInc = 1
 const addWeight = async (_w: number) => {
   const w = _w * multiplier
   const time = new Date().getTime()
-  if (time - lastWeightTime > weightFrame) {
+  if (time - lastWeightTime >= weightFrame) {
     lastWeightTime = time - (time % weightFrame)
     weight = w
     weightQueueCounter = 0
@@ -40,7 +40,7 @@ const getLimits = () => ({
 const getUsage = () => {
   const time = +new Date()
   let weightUsage = 1
-  if (time - lastWeightTime > weightFrame) {
+  if (time - lastWeightTime >= weightFrame) {
     weightUsage = 0
   } else {
     weightUsage = weight / weightInFrame

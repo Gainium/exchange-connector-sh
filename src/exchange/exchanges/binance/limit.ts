@@ -143,7 +143,7 @@ class RawClass {
   async addRawRequest(family: RawFamily, isOrder = false) {
     const s = rawState[family]
     const time = new Date().getTime()
-    if (time - s.lastTime > rawTimeframe) {
+    if (time - s.lastTime >= rawTimeframe) {
       s.count = 1
       s.lastTime = time - (time % rawTimeframe)
       return 0
@@ -211,7 +211,7 @@ class RawClass {
         : type === 'usdm'
           ? usdmOrderCountInFrame
           : coinmOrderCountInFrame
-    if (time - byKey.lastTime > frame) {
+    if (time - byKey.lastTime >= frame) {
       byKey.count = 1
       byKey.lastTime = time - (time % frame)
       byType.set(key, byKey)
@@ -290,7 +290,7 @@ const addWeight = async (_w: number, isOrder = false) => {
   }
   const w = _w * multiplier
   const time = new Date().getTime()
-  if (time - lastWeightTime > weightFrame) {
+  if (time - lastWeightTime >= weightFrame) {
     lastWeightTime = time - (time % weightFrame)
     weight = w
     if (binanceRequest) {
@@ -339,7 +339,7 @@ const addWeightUsdm = async (_w: number, isOrder = false) => {
   }
   const w = _w * multiplier
   const time = new Date().getTime()
-  if (time - usdmLastWeightTime > usdmWeightFrame) {
+  if (time - usdmLastWeightTime >= usdmWeightFrame) {
     usdmLastWeightTime = time - (time % usdmWeightFrame)
     usdmWeight = w
     if (usdmBinanceRequest) {
@@ -384,7 +384,7 @@ const addWeightCoinm = async (_w: number, isOrder = false) => {
   }
   const w = _w * multiplier
   const time = new Date().getTime()
-  if (time - coinmLastWeightTime > coinmWeightFrame) {
+  if (time - coinmLastWeightTime >= coinmWeightFrame) {
     coinmLastWeightTime = time - (time % coinmWeightFrame)
     coinmWeight = w
     if (coinmBinanceRequest) {
@@ -433,7 +433,7 @@ const addWeightUS = async (w: number, isOrder = false) => {
     return banned
   }
   const time = new Date().getTime()
-  if (time - lastWeightTimeUS > weightFrame) {
+  if (time - lastWeightTimeUS >= weightFrame) {
     lastWeightTimeUS = time - (time % weightFrame)
     weightUS = w
     if (binanceRequestUS) {
@@ -591,25 +591,25 @@ const getLimits = () => ({
 const getUsage = () => {
   const time = +new Date()
   let weightUsage = 1
-  if (time - lastWeightTime > weightFrame) {
+  if (time - lastWeightTime >= weightFrame) {
     weightUsage = 0
   } else {
     weightUsage = weight / weightInFrameCom()
   }
   let weightUsageUs = 1
-  if (time - lastWeightTimeUS > weightFrame) {
+  if (time - lastWeightTimeUS >= weightFrame) {
     weightUsageUs = 0
   } else {
     weightUsageUs = weightUS / weightInFrameUs()
   }
   let usdmWeightUsage = 1
-  if (time - usdmLastWeightTime > usdmWeightFrame) {
+  if (time - usdmLastWeightTime >= usdmWeightFrame) {
     usdmWeightUsage = 0
   } else {
     usdmWeightUsage = usdmWeight / usdmWeightInFrame
   }
   let coinmWeightUsage = 1
-  if (time - coinmLastWeightTime > coinmWeightFrame) {
+  if (time - coinmLastWeightTime >= coinmWeightFrame) {
     coinmWeightUsage = 0
   } else {
     coinmWeightUsage = coinmWeight / usdmWeightInFrame

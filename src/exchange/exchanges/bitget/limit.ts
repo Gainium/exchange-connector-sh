@@ -29,7 +29,7 @@ class BitgetLimits {
   @IdMute(mutex, () => 'bitget')
   public async addLimit(data?: { name: string; count: number }) {
     const time = +new Date()
-    if (time - this.requests.time > 60 * 1000) {
+    if (time - this.requests.time >= 60 * 1000) {
       this.requests.time = time - (time % this.requestsTimeFrame)
       this.requests.count = 1
       this.counter = 0

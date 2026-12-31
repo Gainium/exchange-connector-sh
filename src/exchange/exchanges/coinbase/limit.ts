@@ -12,7 +12,7 @@ const method = (type: 'private' | 'public' = 'private') => {
   const priv = type === 'private'
   const time = new Date().getTime()
   if (
-    time - (priv ? lastPrivateMethodTime : lastPublicMethodTime) >
+    time - (priv ? lastPrivateMethodTime : lastPublicMethodTime) >=
     (priv ? privateMethodFrame : publicMethodFrame)
   ) {
     if (priv) {
@@ -46,12 +46,12 @@ const getUsage = () => {
   const time = +new Date()
   let privateUsage = 1
   let publicUsage = 1
-  if (time - lastPrivateMethodTime > privateMethodFrame) {
+  if (time - lastPrivateMethodTime >= privateMethodFrame) {
     privateUsage = 0
   } else {
     privateUsage = privateMethodCount / privateMethodFrameCount
   }
-  if (time - lastPublicMethodTime > publicMethodFrame) {
+  if (time - lastPublicMethodTime >= publicMethodFrame) {
     publicUsage = 0
   } else {
     publicUsage = publicMethodCount / publicMethodFrameCount

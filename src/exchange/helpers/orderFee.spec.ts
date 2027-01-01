@@ -203,6 +203,43 @@ describe('orderFee', () => {
     { feePaid: '0', feeAsset: 'USDT' },
   )
 
+  // OKX spot names the fee and the rebate in different coins (a buy: fee in
+  // base, rebate in quote; a sell: the reverse). Both 0 is one free fill, and it
+  // needs a coin or main-app cannot book it (spec 087 §1).
+  const okxTwoCoin = (
+    fee: [string, string],
+    rebate: [string, string],
+    zero: 'reported' | 'omitted' = 'reported',
+  ) =>
+    normalizeOrderFees(
+      [
+        { amount: fee[0], asset: fee[1] },
+        { amount: rebate[0], asset: rebate[1] },
+      ],
+      'charge-negative',
+      { zero },
+    )
+  expect('two-coin zero on a buy', okxTwoCoin(['0', 'BTC'], ['0', 'EUR']), {
+    feePaid: '0',
+    feeAsset: 'BTC',
+  })
+  expect('two-coin zero on a sell', okxTwoCoin(['0', 'EUR'], ['0', 'BTC']), {
+    feePaid: '0',
+    feeAsset: 'EUR',
+  })
+  expect(
+    'zero fee with a real rebate in another coin books the rebate',
+    okxTwoCoin(['0', 'BTC'], ['0.004', 'EUR']),
+    { feePaid: '-0.004', feeAsset: 'EUR' },
+  )
+  expect('two blank lines are no fee', okxTwoCoin(['', 'BTC'], ['', 'EUR']), {})
+  expect('two coinless zeros are no fee', okxTwoCoin(['0', ''], ['0', '']), {})
+  expect(
+    'a two-coin zero on an unfilled order is no fee',
+    okxTwoCoin(['0', 'BTC'], ['0', 'EUR'], 'omitted'),
+    {},
+  )
+
   // 4) Multiple lines in the SAME currency are summed — a partially filled order
   //    settles its fee per trade.
   expect(

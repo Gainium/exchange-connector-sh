@@ -95,7 +95,9 @@ function signedCost(
  * OKX's separate `fee` and `rebate` lines). A currency that nets to a rebate is
  * kept, negative. A currency that nets to exactly zero carries nothing; when
  * every line does, the order reports `feePaid: "0"` only under
- * `zero: 'reported'`. Lines in different currencies are kept apart — they
+ * `zero: 'reported'`, in the first line's currency: OKX spot states a zero fee
+ * and a zero rebate in two coins, and a consumer cannot book a zero without one
+ * (spec 087). Lines in different currencies are kept apart — they
  * cannot be added, and converting them here would mean inventing an FX rate.
  */
 export function normalizeOrderFees(
@@ -123,9 +125,7 @@ export function normalizeOrderFees(
     if (opts.zero !== 'reported' || byAsset.size === 0) {
       return {}
     }
-    return byAsset.size === 1
-      ? { feePaid: '0', feeAsset: [...byAsset.keys()][0] }
-      : { feePaid: '0' }
+    return { feePaid: '0', feeAsset: [...byAsset.keys()][0] }
   }
   if (assets.length === 1) {
     const [asset, amount] = assets[0]

@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.33.22] - 2027-01-01
+
+### Fixed
+
+- Bybit futures: a market order that closes a position and is refused because the account sent too many orders in one second is now sent again after about a quarter of a second instead of a full second. Other orders refused for the same reason get two more tries before they are given up
+
 ## [1.33.21] - 2027-01-01
 
 ### Fixed

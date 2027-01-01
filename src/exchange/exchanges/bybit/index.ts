@@ -83,6 +83,13 @@ import {
 } from './venueAccount'
 import { bybitHistoryWindows, bybitOrderNotFoundReason } from './historyWindows'
 import {
+  ATTEMPT_MS,
+  EXTRA_ORDER_TRIES,
+  closeRetryDelay,
+  isMarketClose,
+  isOrderRateRefusal,
+} from './orderRateRetry'
+import {
   BybitExecution,
   bybitExecutionToAccountFill,
   isBybitFill,
@@ -2040,8 +2047,7 @@ class BybitExchange extends AbstractExchange implements Exchange {
       request.price = this.convertNumberToString(price)
     }
     timeProfile = this.startProfilerTime(timeProfile, 'exchange')
-    return this.orderClient
-      .submitOrder(request)
+    return this.submitOrder(request, timeProfile)
       .then(async (res) => {
         if (res.retMsg.indexOf('position idx not match position mode') !== -1) {
           const reduce = typeof reduceOnly !== 'undefined' ? reduceOnly : false
@@ -2057,10 +2063,10 @@ class BybitExchange extends AbstractExchange implements Exchange {
               : 0
           if (positionIdx !== request.positionIdx) {
             await this.checkLimits('openOrder', 'post', timeProfile)
-            res = await this.orderClient.submitOrder({
-              ...request,
-              positionIdx,
-            })
+            res = await this.submitOrder(
+              { ...request, positionIdx },
+              timeProfile,
+            )
             timeProfile = this.endProfilerTime(timeProfile, 'exchange')
           }
         }
@@ -2113,6 +2119,43 @@ class BybitExchange extends AbstractExchange implements Exchange {
           this.endProfilerTime(timeProfile, 'exchange'),
         ),
       )
+  }
+
+  /**
+   * Send one order, and send it again while the venue refuses it for the
+   * account's order rate (spec 086). A reduce-only market close comes back
+   * after about a quarter of a second; any other order after a second, with two
+   * more tries than `handleBybitErrors` gives.
+   *
+   * The same request goes out each time, so its client order id never changes.
+   * `attempts` moves once per second waited, so a close gives up no sooner than
+   * it did. The last refusal, and any other answer, is returned for the usual
+   * handling.
+   */
+  private async submitOrder(request: OrderParamsV5, timeProfile: TimeProfile) {
+    const close = isMarketClose(request)
+    const tries = close ? this.retry : this.retry + EXTRA_ORDER_TRIES
+    let waited = 0
+    let res = await this.orderClient.submitOrder(request)
+    while (isOrderRateRefusal(res) && timeProfile.attempts < tries) {
+      const delay = close ? closeRetryDelay() : ATTEMPT_MS
+      Logger.log(
+        `Bybit Too many visits ${close ? 'close ' : ''}wait ${delay}ms ${
+          timeProfile.attempts
+        } openOrder ${request.orderLinkId} key#${keyFingerprint(this.key)}`,
+      )
+      this.endProfilerTime(timeProfile, 'exchange')
+      await sleep(delay)
+      waited += delay
+      if (waited >= ATTEMPT_MS) {
+        waited -= ATTEMPT_MS
+        timeProfile.attempts++
+      }
+      await this.checkLimits('openOrder', 'post', timeProfile)
+      this.startProfilerTime(timeProfile, 'exchange')
+      res = await this.orderClient.submitOrder(request)
+    }
+    return res
   }
 
   async getCandles(

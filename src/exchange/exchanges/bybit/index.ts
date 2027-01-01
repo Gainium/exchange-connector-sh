@@ -3,6 +3,7 @@ import AbstractExchange, {
   Exchange,
 } from '../../abstractExchange'
 import { noBookTicker, toBookTicker } from '../bookTicker'
+import { refusesSymbol } from '../accountFillsSymbol'
 import {
   AllPricesResponse,
   AccountFill,
@@ -2774,10 +2775,14 @@ class BybitExchange extends AbstractExchange implements Exchange {
    * `isBybitFill`); the venue's own pages are followed until a
    * page's worth of those is in hand, so a run of funding rows cannot end the
    * history early. An empty page means there is nothing older in the window.
+   *
+   * `symbol` narrows the read to one contract, so newer fills on others cannot
+   * push its fills out of the page (spec 085). Without it, or when the venue
+   * refuses it, the whole account is read.
    */
   async getAccountFills(
     sinceMs?: number,
-    _symbol?: string,
+    symbol?: string,
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<AccountFill[]>> {
     if (!this.futures) {
@@ -2799,6 +2804,7 @@ class BybitExchange extends AbstractExchange implements Exchange {
         const res = await this.client.getExecutionList({
           category,
           limit: 100,
+          ...(symbol ? { symbol } : {}),
           ...(sinceMs ? { endTime: +sinceMs - 1 } : {}),
           ...(cursor ? { cursor } : {}),
         })
@@ -2819,10 +2825,17 @@ class BybitExchange extends AbstractExchange implements Exchange {
         cursor = next
       }
     } catch (e) {
+      if (symbol && refusesSymbol(e.message)) {
+        return this.getAccountFills(
+          sinceMs,
+          undefined,
+          this.endProfilerTime(timeProfile, 'exchange'),
+        )
+      }
       return this.handleBybitErrors<BaseReturn<AccountFill[]>>(
         this.getAccountFills,
         sinceMs,
-        _symbol,
+        symbol,
         this.endProfilerTime(timeProfile, 'exchange'),
       )(e as BybitError & { code: number })
     }

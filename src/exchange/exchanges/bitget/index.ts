@@ -3,6 +3,7 @@ import AbstractExchange, {
   Exchange,
 } from '../../abstractExchange'
 import { noBookTicker, toBookTicker } from '../bookTicker'
+import { refusesSymbol } from '../accountFillsSymbol'
 import {
   AllPricesResponse,
   BaseReturn,
@@ -2083,10 +2084,14 @@ class BitgetExchange extends AbstractExchange implements Exchange {
    *
    * Spot and Unified Trading Accounts answer an empty page — no such feed is
    * read for them. Coin-margined on a unified account answers its settlements.
+   *
+   * `symbol` narrows the read to one contract, on its own product line, so newer
+   * fills on others cannot push its fills out of the page (spec 085). Without
+   * it, or when the venue refuses it, the whole account is read.
    */
   async getAccountFills(
     sinceMs?: number,
-    _symbol?: string,
+    symbol?: string,
     timeProfile = this.getEmptyTimeProfile(),
   ): Promise<BaseReturn<AccountFill[]>> {
     if (!this.futures || (await this.accountMode()) === 'uta') {
@@ -2094,8 +2099,22 @@ class BitgetExchange extends AbstractExchange implements Exchange {
         ? this.uta_getSettlementFills(sinceMs, timeProfile)
         : this.returnGood<AccountFill[]>(timeProfile)([])
     }
+    const fail = (e: BitgetError) => {
+      const profile = this.endProfilerTime(timeProfile, 'exchange')
+      return symbol && refusesSymbol(e.message)
+        ? this.getAccountFills(sinceMs, undefined, profile)
+        : this.handleBitgetErrors(
+            this.getAccountFills,
+            sinceMs,
+            symbol,
+            profile,
+          )(e)
+    }
+    const productTypes = symbol
+      ? ([this.getProductTypeBySymbol(symbol)] as const)
+      : this.productTypes
     const fills: AccountFill[] = []
-    for (const productType of this.productTypes) {
+    for (const productType of productTypes) {
       timeProfile =
         (await this.checkLimits('getFuturesFills', 10, timeProfile)) ||
         timeProfile
@@ -2104,27 +2123,18 @@ class BitgetExchange extends AbstractExchange implements Exchange {
         const result = await this.client.getFuturesFills({
           productType,
           limit: '100',
+          ...(symbol ? { symbol } : {}),
           ...(sinceMs ? { endTime: `${sinceMs - 1}` } : {}),
         })
         timeProfile = this.endProfilerTime(timeProfile, 'exchange')
         if (result.code !== '00000') {
-          return this.handleBitgetErrors(
-            this.getAccountFills,
-            sinceMs,
-            _symbol,
-            this.endProfilerTime(timeProfile, 'exchange'),
-          )(new BitgetError(result.msg, +result.code))
+          return fail(new BitgetError(result.msg, +result.code))
         }
         for (const f of (result.data?.fillList ?? []) as BitgetFuturesFill[]) {
           fills.push(bitgetFuturesFillToAccountFill(f))
         }
       } catch (e) {
-        return this.handleBitgetErrors(
-          this.getAccountFills,
-          sinceMs,
-          _symbol,
-          this.endProfilerTime(timeProfile, 'exchange'),
-        )(new BitgetError(e?.body?.msg ?? e.message, 0))
+        return fail(new BitgetError(e?.body?.msg ?? e.message, 0))
       }
     }
     fills.sort((a, b) => b.timestamp - a.timestamp)

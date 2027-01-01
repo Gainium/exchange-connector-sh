@@ -135,3 +135,129 @@ describe('spec 054 — bitget futures account fills', () => {
     assert.deepEqual(r2.data, [])
   })
 })
+
+/** Spec `specs/085.bybit-bitget-account-fills-by-symbol.md`. */
+describe('spec 085 — bitget account fills are read for the symbol asked for', () => {
+  type Ask = Record<string, string>
+  const page = (fillList: BitgetFuturesFill[]) => ({
+    code: '00000',
+    msg: 'success',
+    data: { endId: '', fillList },
+  })
+  const setup = (futures: Futures, answer: (p: Ask) => unknown) => {
+    const ex = new BitgetExchange(futures, 'k', 's', 'p') as any
+    const asks: Ask[] = []
+    ex.checkLimits = async () => undefined
+    ex.accountMode = async () => 'classic'
+    ex.client = {
+      getFuturesFills: async (p: Ask) => {
+        asks.push(p)
+        return answer(p)
+      },
+    }
+    return { ex, asks }
+  }
+  const burst = [
+    ...Array.from({ length: 150 }, (_, i) =>
+      fill({ tradeId: `n${i}`, symbol: `C${i}USDT`, cTime: `${9000 - i}` }),
+    ),
+    fill({ tradeId: 'close', cTime: '100' }),
+  ]
+  const venue = (p: Ask) =>
+    page(
+      burst
+        .filter(
+          (f) =>
+            p.productType === 'USDT-FUTURES' &&
+            (!p.symbol || f.symbol === p.symbol),
+        )
+        .slice(0, 100),
+    )
+  const ids = (r: { data: { fillId: string }[] }) => r.data.map((f) => f.fillId)
+
+  it('§1.2 finds the close behind newer fills on other symbols', async () => {
+    const { ex, asks } = setup(Futures.usdm, venue)
+    assert.deepEqual(ids(await ex.getAccountFills(9999, 'ETHUSDT')), ['close'])
+    assert.deepEqual(asks, [
+      {
+        productType: 'USDT-FUTURES',
+        limit: '100',
+        symbol: 'ETHUSDT',
+        endTime: '9998',
+      },
+    ])
+  })
+
+  it('§1.2 reads the product line of the symbol', async () => {
+    for (const [futures, symbol, line] of [
+      [Futures.usdm, 'BTCPERP', 'USDC-FUTURES'],
+      [Futures.coinm, 'BTCUSD', 'COIN-FUTURES'],
+    ] as const) {
+      const { ex, asks } = setup(futures, () => page([]))
+      await ex.getAccountFills(undefined, symbol)
+      assert.deepEqual(
+        asks.map((a) => [a.productType, a.symbol]),
+        [[line, symbol]],
+      )
+    }
+  })
+
+  it('§1.3 reads the whole account when no symbol is named', async () => {
+    const { ex, asks } = setup(Futures.usdm, venue)
+    assert.equal((await ex.getAccountFills()).data.length, 100)
+    assert.deepEqual(asks, [
+      { productType: 'USDT-FUTURES', limit: '100' },
+      { productType: 'USDC-FUTURES', limit: '100' },
+    ])
+  })
+
+  for (const thrown of [false, true]) {
+    it(`§1.4 reads the whole account when the symbol is refused (${thrown ? 'thrown' : 'answered'})`, async () => {
+      const { ex, asks } = setup(Futures.usdm, (p) => {
+        if (!p.symbol) {
+          return venue(p)
+        }
+        const body = { code: '40034', msg: 'Parameter ETHUSDT does not exist' }
+        if (thrown) {
+          throw { body }
+        }
+        return body
+      })
+      const res = await ex.getAccountFills(9999, 'ETHUSDT')
+      assert.equal(res.status, StatusEnum.ok)
+      assert.equal(res.data.length, 100)
+      assert.deepEqual(
+        asks.map((a) => [a.productType, a.symbol, a.endTime]),
+        [
+          ['USDT-FUTURES', 'ETHUSDT', '9998'],
+          ['USDT-FUTURES', undefined, '9998'],
+          ['USDC-FUTURES', undefined, '9998'],
+        ],
+      )
+    })
+  }
+
+  it('§1.5 a retried read keeps the symbol', async () => {
+    let n = 0
+    const { ex, asks } = setup(Futures.usdm, (p) =>
+      n++ ? venue(p) : { code: '10016', msg: 'busy' },
+    )
+    assert.deepEqual(ids(await ex.getAccountFills(undefined, 'ETHUSDT')), [
+      'close',
+    ])
+    assert.deepEqual(
+      asks.map((a) => a.symbol),
+      ['ETHUSDT', 'ETHUSDT'],
+    )
+  })
+
+  it('§1.5 a key error is not read again', async () => {
+    const { ex, asks } = setup(Futures.usdm, () => ({
+      code: '40006',
+      msg: 'Invalid ACCESS_KEY',
+    }))
+    const res = await ex.getAccountFills(undefined, 'ETHUSDT')
+    assert.equal(res.status, StatusEnum.notok)
+    assert.equal(asks.length, 1)
+  })
+})
